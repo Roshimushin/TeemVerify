@@ -17,6 +17,28 @@ q -c "create schema extensions; create role service_role bypassrls; create role 
       grant usage on schema public, extensions to service_role;
       alter database postgres set search_path = public, extensions;"
 # Twice, because every script promises to be safe to re-run.
-for pass in 1 2; do for f in "$here"/../[0-9]*.sql; do q -f "$f" 2>&1 | grep -v NOTICE || true; done; done
-for t in "$here"/*_test.sql; do echo "== $(basename "$t")"; q -f "$t"; done
+# NNN_before.sql puts data in place just before script NNN, to test how it treats existing rows.
+export PGOPTIONS="-c client_min_messages=warning"
+for pass in 1 2; do for f in "$here"/../[0-9]*.sql; do
+  before="$here/$(basename "$f" | cut -c1-3)_before.sql"
+  if [ $pass = 1 ] && [ -f "$before" ]; then q -f "$before"; fi
+  q -f "$f"
+done; done
+for t in "$here"/*_test.sql; do q -o /dev/null -f "$t"; echo "ok: $(basename "$t")"; done
 echo "All database tests passed."
+
+# With --api, also runs the server function's code against this database, through PostgREST and a
+# stand-in for the Claude API. Needs deno and postgrest on the PATH.
+if [ "${1:-}" = "--api" ]; then
+  cat > "$dir/pgrst.conf" <<CONF
+db-uri = "postgresql://postgres@/postgres?host=$dir"
+db-schemas = "public"
+db-anon-role = "service_role"
+server-port = 3999
+CONF
+  postgrest "$dir/pgrst.conf" >"$dir/pgrst.log" 2>&1 & pgrst=$!
+  trap 'kill $pgrst; as "$bin/pg_ctl -D $dir/data -m immediate stop" >/dev/null 2>&1; rm -rf "$dir"' EXIT
+  sleep 2
+  ANTHROPIC_API_KEY=not-a-key ANTHROPIC_BASE_URL=http://localhost:3998 \
+    deno test --no-check --allow-net --allow-env --allow-read "$here/api_test.ts"
+fi

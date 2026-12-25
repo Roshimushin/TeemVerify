@@ -18,13 +18,13 @@ end $$;
 -- The server function connects as service_role, so test as that role.
 set role service_role;
 insert into blocks (claim_text, tier) select 'test claim ' || n, 2 from generate_series(1, 40) n;
-select pg_temp.want('saving 40 new blocks is allowed', (select count(*) from blocks), 40);
+select pg_temp.want('saving 40 new blocks is allowed', (select count(*) from blocks where claim_text like 'test claim%'), 40);
 
-select pg_temp.refused($$update blocks set tier = 1$$, '%more than 10 tier changes%');
-select pg_temp.want('a bulk change saves nothing', (select count(*) from blocks where tier <> 2), 0);
+select pg_temp.refused($$update blocks set tier = 1 where claim_text like 'test claim%'$$, '%more than 10 tier changes%');
+select pg_temp.want('a bulk change saves nothing', (select count(*) from blocks where tier <> 2 and claim_text like 'test claim%'), 0);
 
-update blocks set reason = 'edited';
-update blocks set tier = 2;
+update blocks set reason = 'edited' where claim_text like 'test claim%';
+update blocks set tier = 2 where claim_text like 'test claim%';
 select pg_temp.want('edits that keep the tier do not count', (select count(*) from tier_guard_log), 0);
 
 do $$ begin for n in 1..10 loop update blocks set tier = 3 where claim_text = 'test claim ' || n; end loop; end $$;
@@ -38,7 +38,7 @@ select pg_temp.refused($$delete from tier_guard_log$$, '%append-only%');
 
 begin;
 set local teem.approved_change = 'test approval';
-update blocks set tier = 4 where tier = 2;
+update blocks set tier = 4 where tier = 2 and claim_text like 'test claim%';
 delete from blocks where claim_text = 'test claim 40';
 commit;
 select pg_temp.want('an approved change goes through', (select count(*) from blocks where tier = 4), 29);

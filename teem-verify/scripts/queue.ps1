@@ -6,7 +6,8 @@
 #   scripts\queue.ps1 match -Text "..."     stored claims close in meaning (to skip duplicates)
 #   scripts\queue.ps1 stats -Since <ISO>    what research produced since then (batch report)
 #   scripts\queue.ps1 log -Since <ISO> [-Target 50] [-NotionUrl ...]   logs a finished batch run
-# None of these calls the Claude API, so none spends API money.
+# submit compares each new claim with close matches in the library, which costs a fraction of a cent.
+# Nothing else here calls the Claude API.
 
 param(
     [Parameter(Mandatory, Position = 0)][ValidateSet('next', 'submit', 'match', 'stats', 'log')][string]$Command,

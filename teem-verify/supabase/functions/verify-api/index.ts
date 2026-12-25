@@ -23,8 +23,10 @@
 //   prioritize     { sentence, url? }           -> "Research this": front of the research queue
 //   check_exhibit  { image_url, url, context?, daily_cap_usd } -> an exhibit's provenance, checked now
 //   queue_exhibit  { image_url, url }           -> an exhibit to the front of the research queue
-//   link_blocks    { from_block_id, to_block_id, relation?, note? } -> shows one block as context
-//                                                     on another (relation "coi": who funded a study)
+//   link_blocks    { from_block_id, to_block_id, relation?, note? } -> proposes a link between two
+//                                                     blocks: coi, supports, counters, context, same_event
+//   report_duplicates { limit? }                -> compares close pairs of blocks and lists likely
+//                                                     duplicates for review; merges nothing (see library.ts)
 //   add_say_do     { pair }                     -> a dated statement-action pair, entered by hand
 //                                                     (see saydo.ts); shown on say-do cards
 //   spend          {}                           -> what Claude calls have cost so far today (UTC)
@@ -35,6 +37,7 @@ import { checkExhibit, queueExhibit } from "./exhibits.ts";
 import { batchLog, batchStats, queueAdd } from "./batch.ts";
 import { challengeBlock, confirmBlock, prioritize, rewordBlock } from "./feedback.ts";
 import { readImages } from "./images.ts";
+import { EMBEDDING_MODEL, reportDuplicates, topMatches } from "./library.ts";
 import { addSayDo } from "./saydo.ts";
 
 const supabase = createClient(
@@ -43,7 +46,7 @@ const supabase = createClient(
 );
 
 // Supabase's built-in gte-small model: 384 numbers per sentence.
-const model = new Supabase.ai.Session("gte-small");
+const model = new Supabase.ai.Session(EMBEDDING_MODEL);
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -65,32 +68,29 @@ async function embed(text: string): Promise<string> {
 }
 
 async function match(text: string, threshold = 0.85, count = 5) {
-  const { data, error } = await supabase.rpc("match_blocks", {
-    query_embedding: await embed(text),
-    match_threshold: threshold,
-    match_count: count,
-  });
-  if (error) throw error;
-  return { matches: data };
+  return { matches: await topMatches(supabase, "match_blocks", await embed(text), threshold, count) };
 }
+
+// Also re-embeds blocks whose embedding came from another model, or from an unknown one.
+const NEEDS_EMBEDDING = `embedding.is.null,embedding_model.is.null,embedding_model.neq.${EMBEDDING_MODEL}`;
 
 // A few at a time: embedding is processor-heavy, and the free tier stops long requests.
 async function embedMissing(limit = 8) {
   const { data: blocks, error } = await supabase
     .from("blocks")
     .select("id, claim_text")
-    .is("embedding", null)
+    .or(NEEDS_EMBEDDING)
     .limit(Math.min(Number(limit) || 8, 100));
   if (error) throw error;
 
   for (const block of blocks) {
     const { error: updateError } = await supabase
       .from("blocks")
-      .update({ embedding: await embed(block.claim_text) })
+      .update({ embedding: await embed(block.claim_text), embedding_model: EMBEDDING_MODEL })
       .eq("id", block.id);
     if (updateError) throw updateError;
   }
-  const { count } = await supabase.from("blocks").select("id", { count: "exact", head: true }).is("embedding", null);
+  const { count } = await supabase.from("blocks").select("id", { count: "exact", head: true }).or(NEEDS_EMBEDDING);
   return { embedded: blocks.length, remaining: count ?? 0 };
 }
 
@@ -112,6 +112,7 @@ const EXPORT_TABLES = [
   "say_do_pairs",
   "research_batches",
   "tier_guard_log",
+  "review_items",
 ];
 const PAGE_SIZE = 1000;
 
@@ -180,6 +181,8 @@ Deno.serve(async (req) => {
         return reply(await queueExhibit(supabase, body));
       case "link_blocks":
         return reply(await linkBlocks(supabase, body));
+      case "report_duplicates":
+        return reply(await reportDuplicates(supabase, body));
       case "queue_add":
         return reply(await queueAdd(supabase, embed, body));
       case "batch_stats":
