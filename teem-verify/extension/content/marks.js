@@ -796,7 +796,9 @@
     wrap.append(row);
 
     confirm.addEventListener("click", () => sendFeedback(item, confirm, wrap, "confirm", { block_id: item.block_id },
-      () => ({ text: "Confirmed. Marked as reviewed, and logged in the tier history." })));
+      (data) => ({ text: data.blind_review
+        ? "Not confirmed yet. This claim is about politics or a public figure, so it's waiting in Blind review, where you'll judge it without the names. Open Blind review from the TeemVerify button."
+        : "Confirmed. Marked as reviewed, and logged in the tier history." })));
     challenge.addEventListener("click", () => showForm(wrap, challengeForm(item)));
     reword.addEventListener("click", () => showForm(wrap, rewordForm(item)));
     return wrap;

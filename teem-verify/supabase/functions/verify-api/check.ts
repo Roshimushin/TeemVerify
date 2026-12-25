@@ -456,7 +456,7 @@ export async function spentToday(supabase: SupabaseClient): Promise<number> {
   return data.reduce((sum, row) => sum + Number(row.cost_usd), 0);
 }
 
-type Purpose = "triage" | "compare" | "check" | "image" | "recheck" | "exhibit";
+type Purpose = "triage" | "compare" | "check" | "image" | "recheck" | "exhibit" | "blind";
 
 async function logSpend(supabase: SupabaseClient, purpose: Purpose, usage: Anthropic.Usage) {
   const searches = usage.server_tool_use?.web_search_requests ?? 0;

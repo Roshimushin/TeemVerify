@@ -1,5 +1,6 @@
 // Becket's feedback from the claim card (Part 4 of the build brief):
-//   confirm     -> the claim is marked reviewed, logged in tier history.
+//   confirm     -> the claim is marked reviewed, logged in tier history. A claim about politics or a
+//                  public figure goes to blind review first (see blind.ts).
 //   challenge   -> saved with its reason, note and link; Claude re-checks the claim with that
 //                  evidence (web search, about 2 cents) and the outcome is logged.
 //   reword      -> new wording is saved if it says the same thing; if it changes the claim,
@@ -9,6 +10,7 @@
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { ask, compare, enqueue, exhibitsFor, hash, type Item, noEncyclopedias, remember, spentToday, today } from "./check.ts";
+import { sendToBlindReview } from "./blind.ts";
 import { factCheckLeads } from "./factcheck.ts";
 import { EMBEDDING_MODEL, exhibitId, hasSource, NEEDS_SOURCE } from "./library.ts";
 import { RECHECK_SCHEMA, RECHECK_SYSTEM } from "./prompts.ts";
@@ -21,8 +23,12 @@ const MAX_RECHECK_FETCHES = 2;
 
 // ---------- confirm ----------
 
-export async function confirmBlock(supabase: SupabaseClient, { block_id }: { block_id: string }) {
+export async function confirmBlock(
+  supabase: SupabaseClient,
+  { block_id, daily_cap_usd }: { block_id: string; daily_cap_usd: number },
+) {
   const block = await loadBlock(supabase, block_id);
+  if (await sendToBlindReview(supabase, block_id, daily_cap_usd)) return { status: block.status, blind_review: true };
   const { error } = await supabase.from("blocks").update({ status: "reviewed" }).eq("id", block_id);
   if (error) throw error;
   await logTier(supabase, block_id, block.tier, block.tier, "Confirmed by Becket", "becket");

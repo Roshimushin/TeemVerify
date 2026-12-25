@@ -17,6 +17,20 @@ Deno.serve({ port: 3998, onListen: () => {} }, async (req) => {
       content: [{ type: "text", text: JSON.stringify(recheck) }], usage: { input_tokens: 10, output_tokens: 10 },
     });
   }
+  if (String(body.system).includes("blind review")) {
+    // Stand-in for hiding names: "Senator Vale" becomes "Politician A"; "Leaky" forgets one.
+    const claims = JSON.parse(body.messages[0].content) as { index: number; claim: string }[];
+    const results = claims.map(({ index, claim }) => ({
+      index, topic: /Vale/.test(claim) ? "politics" : "other", hidden: ["Senator Vale", "Vale"],
+      blinded_claim: /Leaky/.test(claim) ? claim : claim.replace(/Senator Vale/g, "Politician A"),
+      blinded_evidence: "The roll call lists the vote.",
+      can_blind: !/ said /.test(claim), why_not: / said /.test(claim) ? "It's about who said it." : "",
+    }));
+    return Response.json({
+      id: "m", type: "message", role: "assistant", model: body.model, stop_reason: "end_turn",
+      content: [{ type: "text", text: JSON.stringify({ results }) }], usage: { input_tokens: 10, output_tokens: 10 },
+    });
+  }
   const pairs = [...body.messages[0].content.matchAll(/(\d+)\. A: (.*)\n   B: (.*)/g)];
   const results = pairs.map(([, i, a, b]) => ({
     index: Number(i),
@@ -31,8 +45,9 @@ Deno.serve({ port: 3998, onListen: () => {} }, async (req) => {
 const { submitResults, linkBlocks } = await import("../functions/verify-api/check.ts");
 const { queueAdd } = await import("../functions/verify-api/batch.ts");
 const { auditAnswer, auditDraw, auditPool, auditReport } = await import("../functions/verify-api/audit.ts");
-const { challengeBlock } = await import("../functions/verify-api/feedback.ts");
+const { challengeBlock, confirmBlock } = await import("../functions/verify-api/feedback.ts");
 const { sourcedTier } = await import("../functions/verify-api/library.ts");
+const { blindFinal, blindNext, blindPick, blindReport } = await import("../functions/verify-api/blind.ts");
 const { reportDuplicates } = await import("../functions/verify-api/library.ts");
 
 const db = createClient("http://localhost:3999", "x", {
@@ -184,8 +199,70 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
     assertEquals((await auditPool(d)).waiting, pool.waiting - 5);
   });
 
+  await t.step("blind review hides names and tiers, logs both picks, and changes no tier", async () => {
+    // deno-lint-ignore no-explicit-any
+    const d = db as any;
+    const cap = { daily_cap_usd: 5 };
+    // Everything stored so far is about other things, so it's confirmed directly.
+    const [bridge] = await like("Ashford built a bridge%");
+    assertEquals(await confirmBlock(d, { block_id: bridge.id, ...cap }), { status: "reviewed" });
+
+    const save = async (text: string, tier: number) => (await research(item(text, tier, "https://rolls.gov/vale"))).block_id as string;
+    const voted = await save("Senator Vale voted against the harbor bill in 2025.", 1);
+    const missed = await save("Senator Vale missed forty hearings during 2024.", 4);
+    const said = await save("Senator Vale said ferries cost too much money.", 1);
+    const leaky = await save("Leaky Senator Vale owns several warehouses downtown.", 3);
+    await assertRejects(() => confirmBlock(d, { block_id: missed, daily_cap_usd: 0 }), Error, "spending cap");
+
+    // Confirm on a card sends a political claim to blind review, ahead of older ones.
+    assertEquals(await confirmBlock(d, { block_id: missed, ...cap }), { status: "ai_draft", blind_review: true });
+    // deno-lint-ignore no-explicit-any
+    const first = await blindNext(d, cap) as any;
+    assertEquals([first.stage, first.block_id, first.claim, first.blinded], ["pick", missed, "Politician A missed forty hearings during 2024.", true]);
+    for (const secret of ["Vale", "rolls.gov", "tier"]) assertEquals(JSON.stringify(first).includes(secret), false, secret);
+
+    const shown = await blindPick(d, { block_id: missed, tier: 3 });
+    assertEquals([shown.review.ai_tier, shown.review.first_tier, shown.exhibits[0].url], [4, 3, "https://rolls.gov/vale"]);
+    await assertRejects(() => blindPick(d, { block_id: missed, tier: 4 }));
+    // Left half done, it comes back at the same point.
+    // deno-lint-ignore no-explicit-any
+    assertEquals((await blindNext(d, cap) as any).review.id, shown.review.id);
+    await assertRejects(() => blindFinal(d, { review_id: shown.review.id, tier: 4, reason: " " }), Error, "Say why");
+    assertEquals(await blindFinal(d, { review_id: shown.review.id, tier: 4, reason: "The attendance log settles it." }), { outcome: "reviewed" });
+    await assertRejects(() => blindFinal(d, { review_id: shown.review.id, tier: 4 }));
+
+    // Disagreeing keeps the tier and lists the claim for review.
+    // deno-lint-ignore no-explicit-any
+    let second = await blindNext(d, cap) as any;
+    while (second.stage === "keep_looking") second = await blindNext(d, cap);
+    assertEquals([second.block_id, second.claim], [voted, "Politician A voted against the harbor bill in 2025."]);
+    const vote = await blindPick(d, { block_id: voted, tier: 2 });
+    assertEquals(await blindFinal(d, { review_id: vote.review.id, tier: 2 }), { outcome: "disagrees" });
+    const rows = await must(db.from("blocks").select("id, tier, status").in("id", [voted, missed]));
+    const state = Object.fromEntries(rows.map((r) => [r.id, [r.tier, r.status]]));
+    assertEquals(state, { [voted]: [1, "ai_draft"], [missed]: [4, "reviewed"] });
+    assertEquals((await must(db.from("review_items").select("block_id").eq("kind", "blind_mismatch"))), [{ block_id: voted }]);
+
+    // What can't be blinded says so, including a name that slipped through.
+    assertEquals(await confirmBlock(d, { block_id: said, ...cap }), { status: "reviewed" });
+    // deno-lint-ignore no-explicit-any
+    const slipped = await blindNext(d, cap) as any;
+    assertEquals([slipped.block_id, slipped.blinded, slipped.why_not], [leaky, false, "The names couldn't be hidden without leaving a clue."]);
+    const seen = await blindPick(d, { block_id: leaky, tier: null });
+    assertEquals([seen.review.blinded, seen.review.first_tier], [false, null]);
+    assertEquals(await blindFinal(d, { review_id: seen.review.id, tier: 3 }), { outcome: "reviewed" });
+
+    const report = await blindReport(d);
+    assertEquals([report.blinded, report.not_blinded, report.changed_after_reveal], [2, 2, 1]);
+    assertEquals(report.changes[0].change_reason, "The attendance log settles it.");
+    let last;
+    do last = await blindNext(d, cap); while (last.stage === "keep_looking");
+    assertEquals(last.stage, "empty");
+  });
+
   await t.step("no stored tier changed", async () => {
-    assertEquals(await must(db.from("tier_history").select("id").not("old_tier", "is", null)), []);
+    const moves = await must(db.from("tier_history").select("old_tier, new_tier").not("old_tier", "is", null));
+    assertEquals(moves.filter((m) => m.old_tier !== m.new_tier), []);
   });
 
   // Last, because these move a stored tier.
