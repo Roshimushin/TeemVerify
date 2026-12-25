@@ -1,5 +1,6 @@
 #!/bin/sh
-# Fails if the tier rules (verify-api/prompts.ts) differ from main.
+# Fails if the tier rules (verify-api/prompts.ts), the database guard or the watcher's own rules
+# differ from main. The watcher merges its own work, so these need Becket's yes first.
 # Compares contents, not paths, so moving the folder is fine and editing the file is not.
 # Checks both the staged version and the one on disk.
 set -u
@@ -16,4 +17,8 @@ fi
 if [ "$staged" != "$want" ] || [ "$(git hash-object "$path")" != "$want" ]; then
   echo "check-rules: $path differs from main. Do not commit." >&2; exit 1
 fi
-echo "check-rules: ok, $path matches main"
+changed=$(git diff --name-only origin/main -- .claude/skills/teem-build-watcher ':(glob)**/012_tier_guard.sql')
+if [ -n "$changed" ]; then
+  echo "check-rules: these need Becket's yes: $changed" >&2; exit 1
+fi
+echo "check-rules: ok, $path and the guards match main"
