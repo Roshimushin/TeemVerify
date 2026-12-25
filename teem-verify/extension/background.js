@@ -1,4 +1,13 @@
 import { callVerifyApi, getSettings } from "./api.js";
+import { startSelfUpdate } from "./self-update.js";
+
+// Work in progress. An automatic update waits until it's finished.
+let working = 0;
+function track(work) {
+  working += 1;
+  return work.finally(() => { working -= 1; });
+}
+startSelfUpdate(() => working > 0);
 
 // Sentences per request. Lookups are limited by Supabase's free-tier CPU allowance; researched
 // checks take a while, and each request must finish within Supabase's time limit.
@@ -263,7 +272,7 @@ async function addClaim(tabId, url, text, mode) {
   if (known) return { status: result.status };
   if (mode === "now") {
     // Runs on in the background; the page shows the spinner and then the label.
-    checkNow(tabId, [index]);
+    track(checkNow(tabId, [index]));
     return { status: "checking" };
   }
   const picked = await callVerifyApi("prioritize", { sentence: text, url });
@@ -297,35 +306,35 @@ async function queueExhibit(tabId, index) {
 //   { type: "queueExhibit", index }       -> "Research this" on an exhibit's card
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "api") {
-    callVerifyApi(message.action, message.payload)
+    track(callVerifyApi(message.action, message.payload))
       .then((data) => sendResponse({ ok: true, data }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true; // keeps the channel open for the async reply
   }
   if (message?.type === "feedback") {
-    feedback(sender.tab?.id, message.action, message.payload)
+    track(feedback(sender.tab?.id, message.action, message.payload))
       .then((data) => sendResponse({ ok: true, data }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
   }
   if (message?.type === "addClaim") {
-    addClaim(sender.tab?.id, sender.tab?.url, message.text, message.mode)
+    track(addClaim(sender.tab?.id, sender.tab?.url, message.text, message.mode))
       .then((data) => sendResponse({ ok: true, data }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
   }
   if (message?.type === "queueExhibit") {
-    queueExhibit(sender.tab?.id, message.index)
+    track(queueExhibit(sender.tab?.id, message.index))
       .then((data) => sendResponse({ ok: true, data }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
   }
   if (message?.type === "lookupPage") {
-    lookupPage(message.tabId, message.page);
+    track(lookupPage(message.tabId, message.page));
     sendResponse({ ok: true });
   }
   if (message?.type === "checkNow") {
-    checkNow(message.tabId ?? sender.tab?.id, message.indexes);
+    track(checkNow(message.tabId ?? sender.tab?.id, message.indexes));
     sendResponse({ ok: true });
   }
   return false;

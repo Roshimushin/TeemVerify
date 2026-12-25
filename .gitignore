@@ -10,5 +10,7 @@ node_modules/
 dist/
 __pycache__/
 exports/
+teem-verify/extension/build.txt
+teem-verify/update.log
 .DS_Store
 Thumbs.db

@@ -20,6 +20,7 @@ Small changes are built by the Teem Build Watcher from a queue Becket keeps in N
 - `extension/`: the Chrome extension. Load this folder in Chrome with "Load unpacked".
 - `supabase/`: database scripts for the block store, and the `verify-api` server function.
 - `scripts/`: deploy, export, research queue and test scripts. They read their keys from `.env` in this folder, which is never committed. `scripts/cloud/` holds the versions the Teem Build Watcher uses in Claude's cloud, which need no `.env`.
+- `scripts/update.ps1`: brings this computer's copy up to date with `main`, and `scripts/schedule-updates.ps1` runs it every 5 minutes. Chrome then reloads the extension by itself within a minute, once no check is running and Verify's own pages are closed. Refresh pages that were already open.
 - `design-preview/`: a page for checking the on-page marks and cards.
 - `SOURCES.md`: the outlets checked first.
 
