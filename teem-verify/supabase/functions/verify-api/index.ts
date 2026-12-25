@@ -17,7 +17,12 @@
 //   batch_log      { started_at, block_target?, notion_url?, note? } -> logs a finished batch run
 //   read_images    { images, daily_cap_usd }    -> text found in up to 4 post images (see images.ts)
 //   block_detail   { block_id }                 -> a stored claim with its exhibits and tier history
-//   confirm        { block_id }                 -> Becket marks a claim reviewed (see feedback.ts)
+//   confirm        { block_id, daily_cap_usd }  -> Becket marks a claim reviewed (see feedback.ts); one
+//                                                     about politics goes to blind review instead
+//   blind_next     { daily_cap_usd }            -> the next claim to judge, names hidden (see blind.ts)
+//   blind_pick     { block_id, tier }           -> logs the first pick, then shows everything
+//   blind_final    { review_id, tier, reason? } -> logs the final pick; a change needs a reason
+//   blind_report   {}                           -> how often the reveal changed the pick
 //   challenge      { block_id, reason_type, note?, link?, daily_cap_usd } -> saved, then re-checked
 //   reword         { block_id, text, daily_cap_usd } -> new wording, kept only if it means the same
 //   prioritize     { sentence, url? }           -> "Research this": front of the research queue
@@ -39,6 +44,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { blockDetail, checkSentences, linkBlocks, lookupSentences, queueNext, spentToday, submitResults } from "./check.ts";
 import { checkExhibit, queueExhibit } from "./exhibits.ts";
 import { auditAnswer, auditDraw, auditPool, auditReport } from "./audit.ts";
+import { blindFinal, blindNext, blindPick, blindReport } from "./blind.ts";
 import { batchLog, batchStats, queueAdd } from "./batch.ts";
 import { challengeBlock, confirmBlock, prioritize, rewordBlock } from "./feedback.ts";
 import { readImages } from "./images.ts";
@@ -120,6 +126,8 @@ const EXPORT_TABLES = [
   "review_items",
   "audits",
   "audit_entries",
+  "blind_versions",
+  "blind_reviews",
 ];
 const PAGE_SIZE = 1000;
 
@@ -204,6 +212,14 @@ Deno.serve(async (req) => {
         return reply(await auditAnswer(supabase, body));
       case "audit_report":
         return reply(await auditReport(supabase, body));
+      case "blind_next":
+        return reply(await blindNext(supabase, body));
+      case "blind_pick":
+        return reply(await blindPick(supabase, body));
+      case "blind_final":
+        return reply(await blindFinal(supabase, body));
+      case "blind_report":
+        return reply(await blindReport(supabase));
       case "add_say_do":
         return reply(await addSayDo(supabase, body));
       case "spend":

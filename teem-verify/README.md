@@ -11,6 +11,8 @@ Every check and every piece of reviewer feedback is saved to a block store (Supa
 
 **Status:** early prototype, desktop Chrome only, single user. All labels are AI drafts until a person reviews them.
 
+Claims about politics and public figures get a blind first review: you pick a tier with the speaker, party, outlet and the AI's tier hidden, then see everything and settle on a final pick. Both picks are logged. Open it from the extension's button.
+
 Small changes are built by the Teem Build Watcher from a queue Becket keeps in Notion.
 
 ## Layout
