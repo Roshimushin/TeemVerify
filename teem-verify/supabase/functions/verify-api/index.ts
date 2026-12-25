@@ -21,7 +21,7 @@
 //                                                     about politics goes to blind review instead
 //   blind_next     { daily_cap_usd }            -> the next claim to judge, names hidden (see blind.ts)
 //   blind_prepare  { daily_cap_usd }            -> hides the names in the next few claims ahead of time
-//   blind_pick     { block_id, tier }           -> logs the first pick, then shows everything
+//   blind_pick     { block_id, tier, recognized? } -> logs the first pick, then shows everything
 //   blind_final    { review_id, tier, reason? } -> logs the final pick; a change needs a reason
 //   blind_report   {}                           -> how often the reveal changed the pick
 //   challenge      { block_id, reason_type, note?, link?, daily_cap_usd } -> saved, then re-checked
