@@ -5,10 +5,18 @@ import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 let calls = 0;
+// Set to make the stand-in answer a challenge re-check.
+let recheck: Record<string, unknown> | null = null;
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ").filter((w) => w && w !== "not" && w !== "the").sort().join(" ");
 Deno.serve({ port: 3998, onListen: () => {} }, async (req) => {
   calls++;
   const body = await req.json();
+  if (recheck) {
+    return Response.json({
+      id: "m", type: "message", role: "assistant", model: body.model, stop_reason: "end_turn",
+      content: [{ type: "text", text: JSON.stringify(recheck) }], usage: { input_tokens: 10, output_tokens: 10 },
+    });
+  }
   if (String(body.system).includes("blind review")) {
     // Stand-in for hiding names: "Senator Vale" becomes "Politician A"; "Leaky" forgets one.
     const claims = JSON.parse(body.messages[0].content) as { index: number; claim: string }[];
@@ -37,8 +45,9 @@ Deno.serve({ port: 3998, onListen: () => {} }, async (req) => {
 const { submitResults, linkBlocks } = await import("../functions/verify-api/check.ts");
 const { queueAdd } = await import("../functions/verify-api/batch.ts");
 const { auditAnswer, auditDraw, auditPool, auditReport } = await import("../functions/verify-api/audit.ts");
+const { challengeBlock, confirmBlock } = await import("../functions/verify-api/feedback.ts");
+const { sourcedTier } = await import("../functions/verify-api/library.ts");
 const { blindFinal, blindNext, blindPick, blindReport } = await import("../functions/verify-api/blind.ts");
-const { confirmBlock } = await import("../functions/verify-api/feedback.ts");
 const { reportDuplicates } = await import("../functions/verify-api/library.ts");
 
 const db = createClient("http://localhost:3999", "x", {
@@ -254,5 +263,57 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
   await t.step("no stored tier changed", async () => {
     const moves = await must(db.from("tier_history").select("old_tier, new_tier").not("old_tier", "is", null));
     assertEquals(moves.filter((m) => m.old_tier !== m.new_tier), []);
+  });
+
+  // Last, because these move a stored tier.
+  await t.step("research can't save a Tier 1 fact with no source, or with only an encyclopedia", async () => {
+    // deno-lint-ignore no-explicit-any
+    const d = db as any;
+    await must(db.from("sentence_memory").insert({ sentence_hash: "bare", sentence_text: "bare", kind: "claim", outcome: [] }).select());
+    const [q] = await must(db.from("claim_queue").insert({ sentence_hash: "bare", sentence_text: "bare", page_url: "https://p.com" }).select("id"));
+    for (const exhibits of [[], [{ url: "https://en.wikipedia.org/wiki/X", location: "", source_type: "secondary" }]]) {
+      const { saved } = await submitResults(d, embed, { results: [{ queue_id: q.id, items: [
+        item("Fairmont has a port.", 2, "https://f.gov/1"), item("Fairmont has a lighthouse.", 1, "", { exhibits }),
+        // deno-lint-ignore no-explicit-any
+      ] as any }] });
+      assertEquals(saved[0].ok, false);
+      assertEquals(JSON.stringify(saved[0]).includes("needs at least one source"), true);
+    }
+    assertEquals((await like("Fairmont%")).length, 0);
+  });
+
+  await t.step("a live check with no source becomes Tier 3 and says why", () => {
+    assertEquals(sourcedTier(1, "Widely known.", []), { tier: 3, reason: "Not verified: no source was attached. Widely known." });
+    assertEquals(sourcedTier(4, "r", []).tier, 4);
+  });
+
+  await t.step("a challenge swaps sources and moves tiers, but never to an unsourced Tier 1", async () => {
+    // deno-lint-ignore no-explicit-any
+    const d = db as any;
+    const { block_id } = await research(item("Hartwell owns a ferry.", 1, "https://h.gov/old"));
+    const challenge = (tier: number, urls: string[]) => {
+      recheck = { outcome: "upheld", response: "r", text: "Hartwell owns a ferry.", tier, reason: "r", scope: null, as_of: null,
+        exhibits: urls.map((url) => ({ url, location: "p. 1", source_type: "primary" })) };
+      return challengeBlock(d, embed, { block_id, reason_type: "reasoning", note: "n", daily_cap_usd: 5 }).finally(() => recheck = null);
+    };
+    const now = async () => {
+      const [b] = await like("Hartwell%");
+      // deno-lint-ignore no-explicit-any
+      return [b.tier, ...(b.block_exhibits as any[]).map((e) => e.exhibits.source_url)];
+    };
+    await challenge(1, ["https://h.gov/new"]);
+    assertEquals(await now(), [1, "https://h.gov/new"]);
+    await assertRejects(() => challenge(1, []), Error, "needs at least one source");
+    assertEquals(await now(), [1, "https://h.gov/new"]);
+    await challenge(3, []);
+    assertEquals(await now(), [3]);
+    await challenge(1, ["https://h.gov/back"]);
+    assertEquals(await now(), [1, "https://h.gov/back"]);
+  });
+
+  await t.step("the database refuses it even if the server's own check is skipped", async () => {
+    const { error } = await db.rpc("save_block", { new_block: { claim_text: "Skipped check.", tier: 1 }, sources: [] });
+    assertEquals(error?.message.startsWith("tier 1 needs a source"), true);
+    assertEquals((await like("Skipped check.")).length, 0);
   });
 });

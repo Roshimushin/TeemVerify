@@ -12,7 +12,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { ask, compare, enqueue, exhibitsFor, hash, type Item, noEncyclopedias, remember, spentToday, today } from "./check.ts";
 import { sendToBlindReview } from "./blind.ts";
 import { factCheckLeads } from "./factcheck.ts";
-import { EMBEDDING_MODEL, exhibitId } from "./library.ts";
+import { EMBEDDING_MODEL, exhibitId, hasSource, NEEDS_SOURCE } from "./library.ts";
 import { RECHECK_SCHEMA, RECHECK_SYSTEM } from "./prompts.ts";
 
 type Embed = (text: string) => Promise<string>;
@@ -93,6 +93,10 @@ export async function challengeBlock(
       output_config: { effort: "medium", format: { type: "json_schema", schema: RECHECK_SCHEMA } },
     });
 
+    const found = noEncyclopedias(out.exhibits);
+    // The stored label stands: the re-check didn't show what Tier 1 needs.
+    if (out.tier === 1 && !hasSource(found)) throw new Error(NEEDS_SOURCE);
+
     const changedTier = out.tier !== block.tier;
     const changedText = out.text.trim() !== block.claim_text;
     const changed = changedTier || changedText || out.scope !== block.scope || out.as_of !== block.as_of;
@@ -106,11 +110,13 @@ export async function challengeBlock(
       update.embedding = await embed(out.text.trim());
       await logWording(supabase, block_id, block.claim_text, out.text.trim(), "model", why);
     }
+    // New sources go on before the label changes and old ones come off after, so a Tier 1 fact always has one.
+    const { linkExhibit, drop } = await linkExhibits(supabase, block_id, found, link);
     const { error: updateError } = await supabase.from("blocks").update(update).eq("id", block_id);
     if (updateError) throw updateError;
+    await unlinkExhibits(supabase, block_id, drop);
     if (changedTier) await logTier(supabase, block_id, block.tier, out.tier, why, "model");
 
-    const linkExhibit = await replaceExhibits(supabase, block_id, noEncyclopedias(out.exhibits), link);
     await supabase.from("challenges").update({
       status: "resolved",
       resolution: `${out.outcome === "upheld" ? "Upheld" : "Not upheld"}: ${out.response}`,
@@ -147,6 +153,8 @@ export async function reviseBlock(
   const block = await loadBlock(supabase, blockId);
   if (block.status === "reviewed") throw new Error("This claim was reviewed by Becket; challenge it instead.");
   const tier = item.tier && item.tier >= 1 && item.tier <= 4 ? item.tier : 3;
+  const exhibits = noEncyclopedias(item.exhibits);
+  if (tier === 1 && !hasSource(exhibits)) throw new Error(NEEDS_SOURCE);
   const text = item.text.trim();
   const update: Record<string, unknown> = {
     tier, reason: item.reason, scope: item.scope, as_of: item.as_of, status: "ai_draft",
@@ -157,10 +165,11 @@ export async function reviseBlock(
     update.embedding_model = EMBEDDING_MODEL;
     await logWording(supabase, blockId, block.claim_text, text, actor, "Researched");
   }
+  const { drop } = await linkExhibits(supabase, blockId, exhibits);
   const { error } = await supabase.from("blocks").update(update).eq("id", blockId);
   if (error) throw error;
+  await unlinkExhibits(supabase, blockId, drop);
   if (tier !== block.tier) await logTier(supabase, blockId, block.tier, tier, item.reason, actor);
-  await replaceExhibits(supabase, blockId, noEncyclopedias(item.exhibits));
 
   const patch = {
     text, tier, reason: item.reason, scope: item.scope, as_of: item.as_of,
@@ -248,15 +257,14 @@ async function logWording(supabase: SupabaseClient, blockId: string, oldText: st
   if (error) throw error;
 }
 
-// Links the re-check's exhibits to the block, reusing stored ones by address. Exhibits it
-// dropped are unlinked but kept in the exhibits table (and in the challenge's copy of the
-// claim before the re-check). Returns the challenge link's exhibit id.
-async function replaceExhibits(
+// Links the re-check's exhibits to the block, reusing stored ones by address. Returns the challenge
+// link's exhibit id, and the exhibits it dropped, for unlinkExhibits once the label is updated.
+async function linkExhibits(
   supabase: SupabaseClient,
   blockId: string,
   exhibits: { url: string; location: string; source_type: string }[],
   link?: string,
-): Promise<string | null> {
+): Promise<{ linkExhibit: string | null; drop: string[] }> {
   const { data: linked, error } = await supabase.from("block_exhibits")
     .select("exhibit_id, exhibits(source_url)").eq("block_id", blockId);
   if (error) throw error;
@@ -268,14 +276,21 @@ async function replaceExhibits(
     let id = byUrl.get(exhibit.url);
     if (!id) {
       id = await exhibitId(supabase, exhibit);
-      await supabase.from("block_exhibits").insert({ block_id: blockId, exhibit_id: id });
+      const { error: linkError } = await supabase.from("block_exhibits").insert({ block_id: blockId, exhibit_id: id });
+      if (linkError) throw linkError;
     }
     keep.add(id);
     if (link && sameUrl(exhibit.url, link)) linkExhibit = id;
   }
-  const drop = [...byUrl.values()].filter((id) => !keep.has(id));
-  if (drop.length) await supabase.from("block_exhibits").delete().eq("block_id", blockId).in("exhibit_id", drop);
-  return linkExhibit;
+  return { linkExhibit, drop: [...byUrl.values()].filter((id) => !keep.has(id)) };
+}
+
+// Dropped exhibits are only unlinked: they stay in the exhibits table (and in the challenge's copy
+// of the claim before the re-check).
+async function unlinkExhibits(supabase: SupabaseClient, blockId: string, drop: string[]) {
+  if (!drop.length) return;
+  const { error } = await supabase.from("block_exhibits").delete().eq("block_id", blockId).in("exhibit_id", drop);
+  if (error) throw error;
 }
 
 function sameUrl(a: string, b: string) {

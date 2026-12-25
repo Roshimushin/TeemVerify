@@ -30,6 +30,8 @@ echo "All database tests passed."
 # With --api, also runs the server function's code against this database, through PostgREST and a
 # stand-in for the Claude API. Needs deno and postgrest on the PATH.
 if [ "${1:-}" = "--api" ]; then
+  # The tier guard has its own test above, which uses up its hourly limit.
+  q -c "alter database postgres set teem.approved_change = 'test database'"
   cat > "$dir/pgrst.conf" <<CONF
 db-uri = "postgresql://postgres@/postgres?host=$dir"
 db-schemas = "public"

@@ -29,7 +29,8 @@ import { reviseBlock } from "./feedback.ts";
 import { type Provenance, submitExhibit } from "./exhibits.ts";
 import { attachSayDo, type SayDo, tidySayDo } from "./saydo.ts";
 import {
-  addExhibits, EMBEDDING_MODEL, findStored, proposeLink, queueTierReview, topMatches,
+  addExhibits, EMBEDDING_MODEL, findStored, hasSource, NEEDS_SOURCE, proposeLink, queueTierReview, saveBlock,
+  sourcedTier, topMatches,
 } from "./library.ts";
 
 // Claude Haiku 5.5 does every paid step (Becket's choice, Oct 28, 2026).
@@ -682,6 +683,11 @@ async function saveResearched(
   items: Item[],
   actor: "model" | "claude_code",
 ): Promise<Item[]> {
+  // A research session can go back and find the source, so nothing is saved until it has.
+  if (actor === "claude_code") {
+    const bare = items.find((i) => i.kind === "claim" && i.tier === 1 && !hasSource(noEncyclopedias(i.exhibits)));
+    if (bare) throw new Error(`${NEEDS_SOURCE}. Missing for: "${bare.text}"`);
+  }
   const saved: Item[] = [];
   for (const given of items) {
     const item = tidyLayers({ ...given, quote: fitQuote(sentence, given.quote), exhibits: noEncyclopedias(given.exhibits) });
@@ -700,7 +706,8 @@ async function saveResearched(
       continue;
     }
 
-    const tier = item.tier && item.tier >= 1 && item.tier <= 4 ? item.tier : 3;
+    const foundTier = item.tier && item.tier >= 1 && item.tier <= 4 ? item.tier : 3;
+    const { tier, reason } = sourcedTier(foundTier, item.reason, item.exhibits);
     // Already in the library? Then this is one more source and sighting for the stored claim, and
     // its tier stands: a different finding goes to Becket for review.
     const embedding = await embed(item.text);
@@ -708,7 +715,9 @@ async function saveResearched(
     if (same) {
       await addExhibits(supabase, same.id, item.exhibits);
       if (url) await supabase.from("sightings").insert({ block_id: same.id, page_url: url, quoted_text: sentence });
-      if (same.tier !== tier) await queueTierReview(supabase, same, { text: item.text, tier, reason: item.reason, actor });
+      if (same.tier !== tier && same.tier !== foundTier) {
+        await queueTierReview(supabase, same, { text: item.text, tier, reason, actor });
+      }
       const layered = (await layersOf(supabase, [same.id])).get(same.id);
       saved.push({
         ...blockToItem(same), ...layered, quote: item.quote, stance: item.stance,
@@ -717,36 +726,33 @@ async function saveResearched(
       continue;
     }
 
-    const { data: block, error } = await supabase.from("blocks").insert({
+    const blockId = await saveBlock(supabase, {
       claim_text: item.text,
       tier,
       flavor: tier === 2 ? item.flavor ?? null : null,
       status: "ai_draft",
       scope: item.scope,
       as_of: item.as_of,
-      reason: item.reason,
+      reason,
       embedding,
       embedding_model: EMBEDDING_MODEL,
       ...layerColumns(item),
-    }).select("id").single();
-    if (error) throw error;
-
-    await addExhibits(supabase, block.id, item.exhibits);
+    }, item.exhibits);
     for (const other of opposites) {
       await proposeLink(supabase, {
-        from_block_id: block.id, to_block_id: other.id, relation: "counters", note: "Says the opposite", actor,
+        from_block_id: blockId, to_block_id: other.id, relation: "counters", note: "Says the opposite", actor,
       });
     }
 
     await supabase.from("tier_history").insert({
-      block_id: block.id,
+      block_id: blockId,
       old_tier: null,
       new_tier: tier,
-      reason: item.reason,
+      reason,
       actor,
     });
-    if (url) await supabase.from("sightings").insert({ block_id: block.id, page_url: url, quoted_text: sentence });
-    saved.push({ ...item, tier, block_id: block.id });
+    if (url) await supabase.from("sightings").insert({ block_id: blockId, page_url: url, quoted_text: sentence });
+    saved.push({ ...item, tier, reason, block_id: blockId });
   }
   return await attachSayDo(supabase, saved);
 }
