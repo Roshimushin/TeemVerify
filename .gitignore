@@ -8,6 +8,7 @@ teem-verify/supabase/.temp/
 # Generated or local-only files
 node_modules/
 dist/
+__pycache__/
 exports/
 teem-verify/extension/build.txt
 teem-verify/update.log
