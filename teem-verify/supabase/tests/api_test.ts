@@ -47,7 +47,7 @@ const { queueAdd } = await import("../functions/verify-api/batch.ts");
 const { auditAnswer, auditDraw, auditPool, auditReport } = await import("../functions/verify-api/audit.ts");
 const { challengeBlock, confirmBlock } = await import("../functions/verify-api/feedback.ts");
 const { sourcedTier } = await import("../functions/verify-api/library.ts");
-const { blindFinal, blindNext, blindPick, blindReport } = await import("../functions/verify-api/blind.ts");
+const { blindFinal, blindNext, blindPick, blindPrepare, blindReport } = await import("../functions/verify-api/blind.ts");
 const { reportDuplicates } = await import("../functions/verify-api/library.ts");
 
 const db = createClient("http://localhost:3999", "x", {
@@ -255,9 +255,18 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
     const report = await blindReport(d);
     assertEquals([report.blinded, report.not_blinded, report.changed_after_reveal], [2, 2, 1]);
     assertEquals(report.changes[0].change_reason, "The attendance log settles it.");
+
+    // An imported fact-check has no evidence yet, so it waits unless Becket asks for it.
+    const [seed] = await must(db.from("blocks").insert({ claim_text: "Senator Vale sold the old lighthouse.", tier: 2 }).select("id"));
+    await must(db.from("tier_history").insert({ block_id: seed.id, new_tier: 2, actor: "seed_import" }).select());
+    while ((await blindPrepare(d, cap)).prepared);
+    assertEquals(await must(db.from("blind_versions").select("block_id").eq("block_id", seed.id)), []);
     let last;
     do last = await blindNext(d, cap); while (last.stage === "keep_looking");
     assertEquals(last.stage, "empty");
+    assertEquals((await confirmBlock(d, { block_id: seed.id, ...cap })).blind_review, true);
+    // deno-lint-ignore no-explicit-any
+    assertEquals((await blindNext(d, cap) as any).block_id, seed.id);
   });
 
   await t.step("no stored tier changed", async () => {
