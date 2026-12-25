@@ -55,6 +55,8 @@ The `.ps1` scripts hold paths on Becket's Windows PC and only run there.
 1. Run `sh .claude/skills/teem-build-watcher/check-rules.sh` after staging and before every commit. It fails if
    the tier rules file (`verify-api/prompts.ts`, wherever the folder sits) differs from `main`.
    If it fails, don't commit: set the item to Needs Becket.
+   Never skip it: in the TeemPlay project's cloud threads, the deny rule in `.claude/settings.json`
+   doesn't apply, so this check is the only lock.
 2. Commit. On Becket's PC, push as the item asks. In a cloud session, push the session's own
    branch and open a pull request titled `Watcher: <item>`. Don't merge it.
 3. Deploy only if the item calls for it.

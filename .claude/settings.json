@@ -21,7 +21,7 @@
     ],
     "deny": [
       "Edit(/supabase/functions/verify-api/prompts.ts)",
-      "Edit(/**/supabase/functions/verify-api/prompts.ts)"
+      "Edit(/teem-verify/supabase/functions/verify-api/prompts.ts)"
     ]
   }
 }
