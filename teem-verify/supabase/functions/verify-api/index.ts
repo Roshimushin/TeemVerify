@@ -111,6 +111,7 @@ const EXPORT_TABLES = [
   "block_links",
   "say_do_pairs",
   "research_batches",
+  "tier_guard_log",
 ];
 const PAGE_SIZE = 1000;
 
