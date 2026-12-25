@@ -18,6 +18,10 @@
       "mcp__14223437-542c-4efc-a012-278c68a47afb__notion-fetch",
       "mcp__14223437-542c-4efc-a012-278c68a47afb__notion-search",
       "mcp__14223437-542c-4efc-a012-278c68a47afb__notion-update-page"
+    ],
+    "deny": [
+      "Edit(/supabase/functions/verify-api/prompts.ts)",
+      "Edit(/**/supabase/functions/verify-api/prompts.ts)"
     ]
   }
 }
