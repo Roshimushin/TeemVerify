@@ -91,12 +91,15 @@ Answer for each pair:
 - "opposite": A asserts the negation or a direct contradiction of B.
 - "different": anything else, including the same topic with different facts, numbers, dates, people or scope.
 Different wording, tone or word order alone never makes it "different". If A adds a detail B's evidence would not cover, answer "different".
+Who said it is part of the claim. "X said, estimated or reported Y" and "Y" are different claims, whichever one is A, so answer "different". The same goes for what would happen under a condition and what did happen. If both name the same source saying the same thing, answer "same".
 
 Examples:
 - A: "The Eiffel Tower stands in Paris." B: "The Eiffel Tower is located in Paris, France." -> same
 - A: "The Eiffel Tower isn't in Paris." B: "The Eiffel Tower is located in Paris, France." -> opposite
 - A: "The Eiffel Tower is 330 meters tall." B: "The Eiffel Tower is located in Paris, France." -> different
-- A: "Unemployment fell to 4% in 2024." B: "Unemployment fell to 4% in 2023." -> different`;
+- A: "Unemployment fell to 4% in 2024." B: "Unemployment fell to 4% in 2023." -> different
+- A: "The bill adds $3 trillion to the deficit." B: "The budget office estimated the bill will add $3 trillion to the deficit." -> different
+- A: "According to the budget office, the bill will add $3 trillion to the deficit." B: "The budget office estimated the bill will add $3 trillion to the deficit." -> same`;
 
 const EXHIBIT = {
   type: "object",
