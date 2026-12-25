@@ -1,19 +1,16 @@
-# TeemVerify
+# TeemPlay
 
-A personal prototype of Verify, part of Teemplay: a Chrome extension that labels claims on the pages you read with four tiers.
+TeemPlay is the parent project for three civic tools that share one library of facts.
 
-- **Tier 1:** verified
-- **Tier 2:** good-faith conclusion
-- **Tier 3:** unverified
-- **Tier 4:** refuted
+| Folder | Product | Status |
+| --- | --- | --- |
+| [`teem-verify/`](teem-verify/) | **Teem Verify** labels claims on the pages you read | Working prototype |
+| [`teem-vote/`](teem-vote/) | **Teem Vote** | Placeholder, no code yet |
+| [`teem-voice/`](teem-voice/) | **Teem Voice** | Placeholder, no code yet |
 
-Every check and every piece of reviewer feedback is saved to a block store (Supabase Postgres with pgvector), which is meant to grow into the real fact library.
+Anything that applies to all three belongs at this top level. Anything for one product belongs in its folder.
 
-**Status:** early prototype, desktop Chrome only, single user. All labels are AI drafts until a person reviews them.
-
-## Layout
-
-- `supabase/`: database scripts for the block store.
+`.claude/` holds the Claude Code settings and skills. It stays at the top because Claude Code is opened here; today everything in it serves Teem Verify.
 
 ## License
 
