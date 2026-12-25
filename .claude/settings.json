@@ -10,14 +10,18 @@
       "PowerShell(git -C C:\\Users\\jbeck\\TeemVerify push *)",
       "PowerShell(git -C C:\\Users\\jbeck\\TeemVerify status *)",
       "PowerShell(git -C C:\\Users\\jbeck\\TeemVerify log *)",
-      "PowerShell(& .\\scripts\\try-check.ps1 *)",
-      "PowerShell(& .\\scripts\\try-page.ps1 *)",
-      "PowerShell(& .\\scripts\\deploy.ps1)",
-      "PowerShell(powershell -NoProfile -File scripts/queue.ps1 *)",
-      "PowerShell(powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\jbeck\\TeemVerify\\scripts\\export.ps1)",
+      "PowerShell(& .\\teem-verify\\scripts\\try-check.ps1 *)",
+      "PowerShell(& .\\teem-verify\\scripts\\try-page.ps1 *)",
+      "PowerShell(& .\\teem-verify\\scripts\\deploy.ps1)",
+      "PowerShell(powershell -NoProfile -File teem-verify/scripts/queue.ps1 *)",
+      "PowerShell(powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\jbeck\\TeemVerify\\teem-verify\\scripts\\export.ps1)",
       "mcp__14223437-542c-4efc-a012-278c68a47afb__notion-fetch",
       "mcp__14223437-542c-4efc-a012-278c68a47afb__notion-search",
       "mcp__14223437-542c-4efc-a012-278c68a47afb__notion-update-page"
+    ],
+    "deny": [
+      "Edit(/supabase/functions/verify-api/prompts.ts)",
+      "Edit(/teem-verify/supabase/functions/verify-api/prompts.ts)"
     ]
   }
 }
