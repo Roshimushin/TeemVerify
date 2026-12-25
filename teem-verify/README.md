@@ -11,6 +11,8 @@ Every check and every piece of reviewer feedback is saved to a block store (Supa
 
 **Status:** early prototype, desktop Chrome only, single user. All labels are AI drafts until a person reviews them.
 
+Small changes are built by the Teem Build Watcher from a queue Becket keeps in Notion.
+
 ## Layout
 
 - `extension/`: the Chrome extension. Load this folder in Chrome with "Load unpacked".
