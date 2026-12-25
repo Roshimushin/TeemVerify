@@ -157,16 +157,23 @@ async function shown(supabase: SupabaseClient, row: QueueRow) {
 }
 
 // Saves the first pick, then shows everything. tier null: Becket chose to see the names first.
-export async function blindPick(supabase: SupabaseClient, { block_id, tier }: { block_id: string; tier: number | null }) {
+// recognized: Becket knew who it was about anyway, so the pick is kept but not counted as blind.
+export async function blindPick(
+  supabase: SupabaseClient,
+  { block_id, tier, recognized }: { block_id: string; tier: number | null; recognized?: boolean },
+) {
   if (!block_id) throw new Error("needs block_id");
   if (tier !== null && ![1, 2, 3, 4].includes(tier)) throw new Error("Pick a tier from 1 to 4");
   const row = await queueRow(supabase, block_id);
   if (!row?.topic) throw new Error("This claim changed or was already reviewed. Load the next one.");
-  const blinded = Boolean(row.can_blind) && tier !== null;
+  const blinded = Boolean(row.can_blind) && tier !== null && recognized !== true;
+  const whyNot = !row.can_blind ? row.why_not
+    : tier === null ? "Becket looked at the names before picking."
+    : "Becket knew who it was about.";
   const { data, error } = await supabase.from("blind_reviews").insert({
     block_id, claim_text: row.claim_text, ai_tier: row.tier, first_tier: tier, blinded,
     shown_claim: row.can_blind ? row.blinded_claim : row.claim_text,
-    not_blinded_reason: blinded ? null : row.can_blind ? "Becket looked at the names before picking." : row.why_not,
+    not_blinded_reason: blinded ? null : whyNot,
   }).select("id").single();
   if (error) throw error;
   return { stage: "final", ...await reveal(supabase, data.id) };

@@ -267,6 +267,12 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
     assertEquals((await confirmBlock(d, { block_id: seed.id, ...cap })).blind_review, true);
     // deno-lint-ignore no-explicit-any
     assertEquals((await blindNext(d, cap) as any).block_id, seed.id);
+    // Recognizing who it was keeps the pick, but it isn't counted as blind.
+    const knew = await blindPick(d, { block_id: seed.id, tier: 2, recognized: true });
+    assertEquals([knew.review.blinded, knew.review.first_tier, knew.review.not_blinded_reason], [false, 2, "Becket knew who it was about."]);
+    assertEquals(await blindFinal(d, { review_id: knew.review.id, tier: 2 }), { outcome: "reviewed" });
+    const later = await blindReport(d);
+    assertEquals([later.blinded, later.not_blinded], [2, 3]);
   });
 
   await t.step("no stored tier changed", async () => {

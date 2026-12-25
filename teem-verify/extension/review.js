@@ -99,9 +99,16 @@ function showPick(next) {
   panel.append(el("h2", "", "What the evidence shows"), el("p", "", next.evidence),
     el("p", "muted", [sources.join(", ") || "No sources attached", next.as_of && `as of ${next.as_of}`].filter(Boolean).join(" · ")),
     tierChoice("Your pick"));
+  const knew = el("input");
+  Object.assign(knew, { type: "checkbox", id: "knew" });
+  if (next.blinded) {
+    const label = el("label", "check");
+    label.append(knew, "I knew who this was");
+    panel.append(label, el("p", "hint", "Your pick still counts as a review, but not as a blind one."));
+  }
   const buttons = [button("Save pick and reveal", async () => {
     if (!picked()) throw new Error("Pick a tier first.");
-    showFinal(await api("blind_pick", { block_id: next.block_id, tier: picked() }));
+    showFinal(await api("blind_pick", { block_id: next.block_id, tier: picked(), recognized: knew.checked }));
   })];
   if (next.blinded) {
     buttons.push(button("I can't judge it without the names", async () =>
