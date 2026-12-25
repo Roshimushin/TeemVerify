@@ -1,9 +1,9 @@
 ---
-name: team-build-watcher
-description: The Team Build Watcher. Reads the Build Queue in Notion and builds the top Ready item, then updates its status. Use when a scheduled run says "Run the team-build-watcher skill", or when Becket runs /team-build-watcher or asks the watcher to check the queue.
+name: teem-build-watcher
+description: The Teem Build Watcher. Reads the Build Queue in Notion and builds the top Ready item, then updates its status. Use when a scheduled run says "Run the teem-build-watcher skill", or when Becket runs /teem-build-watcher or asks the watcher to check the queue.
 ---
 
-# Team Build Watcher
+# Teem Build Watcher
 
 Each run handles at most one item. Nobody is watching, so never wait for an answer: write the
 question in Notion and stop.
@@ -52,7 +52,7 @@ The `.ps1` scripts hold paths on Becket's Windows PC and only run there.
 
 ## 5. Commit
 
-1. Run `sh .claude/skills/team-build-watcher/check-rules.sh` after staging and before every commit. It fails if
+1. Run `sh .claude/skills/teem-build-watcher/check-rules.sh` after staging and before every commit. It fails if
    the tier rules file (`verify-api/prompts.ts`, wherever the folder sits) differs from `main`.
    If it fails, don't commit: set the item to Needs Becket.
 2. Commit. On Becket's PC, push as the item asks. In a cloud session, push the session's own
