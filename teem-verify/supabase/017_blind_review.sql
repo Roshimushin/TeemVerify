@@ -68,7 +68,11 @@ create trigger blind_reviews_keep_picks before update on blind_reviews
 -- AI drafts not yet reviewed as they stand now. topic is null until a blind version is prepared.
 create or replace view blind_queue with (security_invoker = true) as
 select b.id, b.claim_text, b.tier, b.reason, b.scope, b.as_of, b.context, b.created_at,
-       v.topic, v.can_blind, v.why_not, v.blinded_claim, v.blinded_evidence, v.queued_at
+       v.topic, v.can_blind, v.why_not, v.blinded_claim, v.blinded_evidence, v.queued_at,
+       -- False for an imported fact-check still waiting for research: it only has an outlet's
+       -- verdict, so there's no evidence to judge yet.
+       exists (select 1 from tier_history h
+                where h.block_id = b.id and h.actor in ('claude_code', 'model')) as researched
   from blocks b
   left join blind_versions v
     on v.block_id = b.id and v.claim_text = b.claim_text and v.reason is not distinct from b.reason

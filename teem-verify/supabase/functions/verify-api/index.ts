@@ -20,6 +20,7 @@
 //   confirm        { block_id, daily_cap_usd }  -> Becket marks a claim reviewed (see feedback.ts); one
 //                                                     about politics goes to blind review instead
 //   blind_next     { daily_cap_usd }            -> the next claim to judge, names hidden (see blind.ts)
+//   blind_prepare  { daily_cap_usd }            -> hides the names in the next few claims ahead of time
 //   blind_pick     { block_id, tier }           -> logs the first pick, then shows everything
 //   blind_final    { review_id, tier, reason? } -> logs the final pick; a change needs a reason
 //   blind_report   {}                           -> how often the reveal changed the pick
@@ -44,7 +45,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { blockDetail, checkSentences, linkBlocks, lookupSentences, queueNext, spentToday, submitResults } from "./check.ts";
 import { checkExhibit, queueExhibit } from "./exhibits.ts";
 import { auditAnswer, auditDraw, auditPool, auditReport } from "./audit.ts";
-import { blindFinal, blindNext, blindPick, blindReport } from "./blind.ts";
+import { blindFinal, blindNext, blindPick, blindPrepare, blindReport } from "./blind.ts";
 import { batchLog, batchStats, queueAdd } from "./batch.ts";
 import { challengeBlock, confirmBlock, prioritize, rewordBlock } from "./feedback.ts";
 import { readImages } from "./images.ts";
@@ -214,6 +215,8 @@ Deno.serve(async (req) => {
         return reply(await auditReport(supabase, body));
       case "blind_next":
         return reply(await blindNext(supabase, body));
+      case "blind_prepare":
+        return reply(await blindPrepare(supabase, body));
       case "blind_pick":
         return reply(await blindPick(supabase, body));
       case "blind_final":

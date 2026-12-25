@@ -170,7 +170,7 @@ async function next() {
   panel.replaceChildren(row(button(found.stage === "empty" ? "Look again" : "Keep looking", next)));
   panel.hidden = false;
   say(found.stage === "empty"
-    ? "Nothing is waiting. Every draft about politics or a public figure has been reviewed."
+    ? "Nothing is waiting. Every researched draft about politics or a public figure has been reviewed."
     : "None of the claims looked at so far are about politics or a public figure. There are more to look through.");
 }
 
