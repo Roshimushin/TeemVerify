@@ -76,6 +76,27 @@ export async function exhibitId(supabase: SupabaseClient, exhibit: Exhibit): Pro
   return saved;
 }
 
+// Does it have what Tier 1 needs: a web link to a primary record or reporting? An encyclopedia or a
+// fact-checker's verdict alone doesn't count. The database applies the same test (016).
+export function hasSource(exhibits: { url: string; source_type?: string }[] | null | undefined): boolean {
+  return (exhibits ?? []).some((e) => ["primary", "secondary"].includes(e.source_type ?? "") && /^https?:\/\/\S+$/i.test(e.url));
+}
+
+export const NEEDS_SOURCE = "A Tier 1 fact needs at least one source: a link to a primary record or original reporting";
+
+// A live check that claims Tier 1 with no source is saved as Tier 3, and says why.
+export function sourcedTier(tier: number, reason: string, exhibits: { url: string; source_type?: string }[]) {
+  if (tier !== 1 || hasSource(exhibits)) return { tier, reason };
+  return { tier: 3, reason: `Not verified: no source was attached. ${reason ?? ""}`.trim() };
+}
+
+// Saves a block and its sources in one step, so neither is ever stored without the other.
+export async function saveBlock(supabase: SupabaseClient, block: Record<string, unknown>, exhibits: { url: string; source_type?: string }[]): Promise<string> {
+  const { data, error } = await supabase.rpc("save_block", { new_block: block, sources: exhibits });
+  if (error) throw error;
+  return data;
+}
+
 export async function addExhibits(supabase: SupabaseClient, blockId: string, exhibits: Exhibit[]) {
   const ids = new Set<string>();
   for (const exhibit of exhibits) ids.add(await exhibitId(supabase, exhibit));

@@ -10,7 +10,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { ask, enqueue, exhibitsFor, hash, type Item, noEncyclopedias, remember, spentToday, today } from "./check.ts";
 import { factCheckLeads } from "./factcheck.ts";
-import { addExhibits, EMBEDDING_MODEL } from "./library.ts";
+import { EMBEDDING_MODEL, hasSource, NEEDS_SOURCE, saveBlock, sourcedTier } from "./library.ts";
 import { EXHIBIT_SCHEMA, EXHIBIT_SYSTEM } from "./prompts.ts";
 
 type Embed = (text: string) => Promise<string>;
@@ -138,14 +138,22 @@ export async function saveExhibit(
   out: any,
   actor: "model" | "claude_code",
 ): Promise<Item> {
-  const tier = [1, 3, 4].includes(out.tier) ? out.tier : 3;
-  const status = ["verified", "altered", "not_found"].includes(out.status) ? out.status : "not_found";
+  const exhibits = noEncyclopedias(out.exhibits);
+  // The original is itself the source, even when it wasn't listed again.
+  if (out.original_url && !exhibits.some((e) => e.url === out.original_url)) {
+    exhibits.unshift(...noEncyclopedias([{ url: out.original_url, location: "The original", source_type: "primary" }]));
+  }
+  const foundTier = [1, 3, 4].includes(out.tier) ? out.tier : 3;
+  if (actor === "claude_code" && foundTier === 1 && !hasSource(exhibits)) throw new Error(NEEDS_SOURCE);
+  const { tier, reason } = sourcedTier(foundTier, out.reason, exhibits);
+  const unsourced = tier !== foundTier;
+  const status = unsourced ? "not_found" : ["verified", "altered", "not_found"].includes(out.status) ? out.status : "not_found";
   const text = (out.provenance_claim ?? row.exhibit.provenance_claim).trim();
   const provenance: Provenance = {
     exhibit_type: row.exhibit.exhibit_type,
     status,
-    authentic: out.authentic ?? "unknown",
-    unaltered: out.unaltered ?? "unknown",
+    authentic: unsourced ? "unknown" : out.authentic ?? "unknown",
+    unaltered: unsourced ? "unknown" : out.unaltered ?? "unknown",
     author: out.author ?? row.exhibit.author,
     recipient: row.exhibit.recipient,
     date: out.date ?? row.exhibit.date,
@@ -155,20 +163,17 @@ export async function saveExhibit(
     identifiers: row.exhibit.identifiers ?? [],
   };
 
-  const { data: block, error } = await supabase.from("blocks").insert({
-    claim_text: text, tier, status: "ai_draft", as_of: today(), reason: out.reason, provenance,
+  const blockId = await saveBlock(supabase, {
+    claim_text: text, tier, status: "ai_draft", as_of: today(), reason, provenance,
     embedding: await embed(text), embedding_model: EMBEDDING_MODEL,
-  }).select("id").single();
-  if (error) throw error;
-  const exhibits = noEncyclopedias(out.exhibits);
-  await addExhibits(supabase, block.id, exhibits);
-  await supabase.from("tier_history").insert({ block_id: block.id, old_tier: null, new_tier: tier, reason: out.reason, actor });
-  if (pageUrl) await supabase.from("sightings").insert({ block_id: block.id, page_url: pageUrl, quoted_text: text });
-  await supabase.from("image_memory").update({ block_id: block.id }).eq("image_url", row.image_url);
+  }, exhibits);
+  await supabase.from("tier_history").insert({ block_id: blockId, old_tier: null, new_tier: tier, reason, actor });
+  if (pageUrl) await supabase.from("sightings").insert({ block_id: blockId, page_url: pageUrl, quoted_text: text });
+  await supabase.from("image_memory").update({ block_id: blockId }).eq("image_url", row.image_url);
 
   return {
-    kind: "claim", text, tier, reason: out.reason, scope: null, as_of: today(), resolve_by: null,
-    exhibits, quote: null, block_id: block.id, provenance,
+    kind: "claim", text, tier, reason, scope: null, as_of: today(), resolve_by: null,
+    exhibits, quote: null, block_id: blockId, provenance,
   };
 }
 
