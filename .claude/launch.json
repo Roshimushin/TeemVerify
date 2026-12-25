@@ -4,7 +4,7 @@
     {
       "name": "design-preview",
       "runtimeExecutable": "powershell",
-      "runtimeArgs": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/serve.ps1"],
+      "runtimeArgs": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "teem-verify/scripts/serve.ps1"],
       "port": 8765
     }
   ]

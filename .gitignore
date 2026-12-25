@@ -3,6 +3,7 @@
 .env.*
 *.pem
 supabase/.temp/
+teem-verify/supabase/.temp/
 
 # Generated or local-only files
 node_modules/
