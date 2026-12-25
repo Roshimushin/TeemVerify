@@ -39,6 +39,7 @@
 //   audit_draw     { size?, required_ids? }     -> a new audit's entries, without the AI's tiers
 //   audit_answer   { audit_id, answers }        -> logs Becket's answers; mismatches go to review
 //   audit_report   { audit_id, notion_url? }    -> error rate by tier, with sample sizes
+//   ping           {}                           -> { ok: true } if the server is up; free, touches no data
 //   spend          {}                           -> what Claude calls have cost so far today (UTC)
 
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -162,6 +163,8 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json();
     switch (body.action) {
+      case "ping":
+        return reply({ ok: true });
       case "match":
         if (typeof body.text !== "string" || !body.text.trim()) {
           return reply({ error: "match needs text" }, 400);

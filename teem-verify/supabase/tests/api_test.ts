@@ -332,3 +332,31 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
     assertEquals((await like("Skipped check.")).length, 0);
   });
 });
+
+Deno.test("ping answers only with the token, and uses no database or Claude", async () => {
+  // Loads the real index.ts, catching its request handler instead of opening a port. The database
+  // address goes nowhere, so a ping that read or wrote anything would fail.
+  Deno.env.set("SUPABASE_URL", "http://localhost:1");
+  Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "x");
+  Deno.env.set("TEEMVERIFY_TOKEN", "test-token");
+  // deno-lint-ignore no-explicit-any
+  const g = globalThis as any;
+  g.Supabase = { ai: { Session: class {} } };
+  let handler!: (req: Request) => Promise<Response>;
+  const serve = Deno.serve;
+  g.Deno.serve = (h: typeof handler) => { handler = h; };
+  try {
+    await import("../functions/verify-api/index.ts");
+  } finally {
+    g.Deno.serve = serve;
+  }
+  const ping = async (headers: Record<string, string>) => {
+    const res = await handler(new Request("http://localhost/", { method: "POST", headers, body: '{"action":"ping"}' }));
+    return [res.status, await res.json()];
+  };
+  const before = calls;
+  assertEquals(await ping({ "x-teemverify-token": "test-token" }), [200, { ok: true }]);
+  assertEquals(await ping({}), [401, { error: "Not allowed" }]);
+  assertEquals(await ping({ "x-teemverify-token": "wrong" }), [401, { error: "Not allowed" }]);
+  assertEquals(calls, before);
+});
