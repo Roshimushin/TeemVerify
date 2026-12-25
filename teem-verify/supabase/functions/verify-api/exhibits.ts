@@ -10,6 +10,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { ask, enqueue, exhibitsFor, hash, type Item, noEncyclopedias, remember, spentToday, today } from "./check.ts";
 import { factCheckLeads } from "./factcheck.ts";
+import { addExhibits, EMBEDDING_MODEL } from "./library.ts";
 import { EXHIBIT_SCHEMA, EXHIBIT_SYSTEM } from "./prompts.ts";
 
 type Embed = (text: string) => Promise<string>;
@@ -156,17 +157,11 @@ export async function saveExhibit(
 
   const { data: block, error } = await supabase.from("blocks").insert({
     claim_text: text, tier, status: "ai_draft", as_of: today(), reason: out.reason, provenance,
-    embedding: await embed(text),
+    embedding: await embed(text), embedding_model: EMBEDDING_MODEL,
   }).select("id").single();
   if (error) throw error;
   const exhibits = noEncyclopedias(out.exhibits);
-  for (const exhibit of exhibits) {
-    const { data: saved, error: exhibitError } = await supabase.from("exhibits")
-      .insert({ source_url: exhibit.url, location: exhibit.location, source_type: exhibit.source_type })
-      .select("id").single();
-    if (exhibitError) throw exhibitError;
-    await supabase.from("block_exhibits").insert({ block_id: block.id, exhibit_id: saved.id });
-  }
+  await addExhibits(supabase, block.id, exhibits);
   await supabase.from("tier_history").insert({ block_id: block.id, old_tier: null, new_tier: tier, reason: out.reason, actor });
   if (pageUrl) await supabase.from("sightings").insert({ block_id: block.id, page_url: pageUrl, quoted_text: text });
   await supabase.from("image_memory").update({ block_id: block.id }).eq("image_url", row.image_url);

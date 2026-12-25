@@ -28,6 +28,9 @@ import { factCheckLeads } from "./factcheck.ts";
 import { reviseBlock } from "./feedback.ts";
 import { type Provenance, submitExhibit } from "./exhibits.ts";
 import { attachSayDo, type SayDo, tidySayDo } from "./saydo.ts";
+import {
+  addExhibits, EMBEDDING_MODEL, findStored, proposeLink, queueTierReview, topMatches,
+} from "./library.ts";
 
 // Claude Haiku 5.5 does every paid step (Becket's choice, Oct 28, 2026).
 const MODEL = "claude-haiku-5-5";
@@ -378,21 +381,19 @@ export async function submitResults(
 
 // ---------- links between blocks ----------
 
-// Shows one block as context on another. First kind: conflict of interest, where the context is a
+// Proposes a link between two blocks; only Becket can confirm one. First kind: conflict of interest, where the context is a
 // Tier 1 block like "Funder F funded study S", shown on S. It never changes S's tier.
 export async function linkBlocks(
   supabase: SupabaseClient,
-  { from_block_id, to_block_id, relation = "coi", note, actor = "becket" }:
+  { from_block_id, to_block_id, relation = "coi", note, actor = "claude_code" }:
     { from_block_id: string; to_block_id: string; relation?: string; note?: string; actor?: string },
 ) {
   if (!from_block_id || !to_block_id) throw new Error("link_blocks needs from_block_id and to_block_id");
   const { data: from, error } = await supabase.from("blocks").select("tier").eq("id", from_block_id).single();
   if (error) throw error;
   if (relation === "coi" && from.tier !== 1) throw new Error("A conflict-of-interest link needs a Tier 1 block as its context");
-  const { error: linkError } = await supabase.from("block_links")
-    .upsert({ from_block_id, to_block_id, relation, note: note ?? null, actor }, { onConflict: "from_block_id,to_block_id,relation" });
-  if (linkError) throw linkError;
-  return { linked: true };
+  await proposeLink(supabase, { from_block_id, to_block_id, relation, note, actor });
+  return { linked: true, status: "proposed" };
 }
 
 // ---------- claim card details ----------
@@ -428,7 +429,7 @@ export async function blockDetail(supabase: SupabaseClient, { block_id }: { bloc
   // Context blocks shown on this one, e.g. who funded a study (conflict of interest).
   const { data: links } = await supabase
     .from("block_links")
-    .select("relation, note, context: blocks!block_links_from_block_id_fkey(id, claim_text, tier)")
+    .select("relation, note, status, context: blocks!block_links_from_block_id_fkey(id, claim_text, tier)")
     .eq("to_block_id", block_id);
   return {
     block,
@@ -561,16 +562,6 @@ async function research(
 
 type LibraryMatch = { id: string; claim_text: string; tier: number; reason: string | null };
 
-async function topMatches(supabase: SupabaseClient, fn: string, embedding: string, threshold: number, count: number) {
-  const { data, error } = await supabase.rpc(fn, {
-    query_embedding: embedding,
-    match_threshold: threshold,
-    match_count: count,
-  });
-  if (error) throw error;
-  return data;
-}
-
 function blockToItem(block: LibraryMatch): Item {
   return {
     kind: "claim",
@@ -675,6 +666,7 @@ async function saveNonFact(supabase: SupabaseClient, embed: Embed, url: string, 
     resolve_by: item.resolve_by,
     page_url: url,
     embedding: await embed(item.text),
+    embedding_model: EMBEDDING_MODEL,
     ...layerColumns(item),
   });
   if (error) throw error;
@@ -709,6 +701,22 @@ async function saveResearched(
     }
 
     const tier = item.tier && item.tier >= 1 && item.tier <= 4 ? item.tier : 3;
+    // Already in the library? Then this is one more source and sighting for the stored claim, and
+    // its tier stands: a different finding goes to Becket for review.
+    const embedding = await embed(item.text);
+    const { same, opposites } = await findStored(supabase, { text: item.text, embedding, layer: item.layer });
+    if (same) {
+      await addExhibits(supabase, same.id, item.exhibits);
+      if (url) await supabase.from("sightings").insert({ block_id: same.id, page_url: url, quoted_text: sentence });
+      if (same.tier !== tier) await queueTierReview(supabase, same, { text: item.text, tier, reason: item.reason, actor });
+      const layered = (await layersOf(supabase, [same.id])).get(same.id);
+      saved.push({
+        ...blockToItem(same), ...layered, quote: item.quote, stance: item.stance,
+        exhibits: await exhibitsFor(supabase, same.id),
+      });
+      continue;
+    }
+
     const { data: block, error } = await supabase.from("blocks").insert({
       claim_text: item.text,
       tier,
@@ -717,19 +725,17 @@ async function saveResearched(
       scope: item.scope,
       as_of: item.as_of,
       reason: item.reason,
-      embedding: await embed(item.text),
+      embedding,
+      embedding_model: EMBEDDING_MODEL,
       ...layerColumns(item),
     }).select("id").single();
     if (error) throw error;
 
-    for (const exhibit of item.exhibits) {
-      const { data: savedExhibit, error: exhibitError } = await supabase.from("exhibits").insert({
-        source_url: exhibit.url,
-        location: exhibit.location,
-        source_type: exhibit.source_type,
-      }).select("id").single();
-      if (exhibitError) throw exhibitError;
-      await supabase.from("block_exhibits").insert({ block_id: block.id, exhibit_id: savedExhibit.id });
+    await addExhibits(supabase, block.id, item.exhibits);
+    for (const other of opposites) {
+      await proposeLink(supabase, {
+        from_block_id: block.id, to_block_id: other.id, relation: "counters", note: "Says the opposite", actor,
+      });
     }
 
     await supabase.from("tier_history").insert({

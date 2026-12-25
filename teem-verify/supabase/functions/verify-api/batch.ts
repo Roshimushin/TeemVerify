@@ -1,14 +1,16 @@
 // Daily research batch (Build Queue, START HERE item 7).
 // Fetchers add candidate claims with queue_add; a /research-batch run in Claude Code researches
 // them toward a block target, then reads batch_stats for its Notion report and logs the run with
-// batch_log. None of this calls the Claude API: research runs on Becket's Claude subscription.
+// batch_log. Research runs on Becket's Claude subscription. The only paid step is comparing a claim
+// with close matches in the library, which costs a fraction of a cent.
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { hash, remember, type Item } from "./check.ts";
+import { findStored } from "./library.ts";
 
 type Embed = (text: string) => Promise<string>;
 
-// A candidate this close in meaning to a stored claim is already in the library.
+// A candidate this close in meaning to a stored claim is compared with it before it's queued.
 const DUPLICATE_THRESHOLD = 0.9;
 // Embedding is processor-heavy and the free tier stops long requests.
 const MAX_ENTRIES = 10;
@@ -41,14 +43,15 @@ export async function queueAdd(supabase: SupabaseClient, embed: Embed, { entries
       out.push({ text, result: "already_queued" });
       continue;
     }
-    const { data: matches, error: matchError } = await supabase.rpc("match_blocks", {
-      query_embedding: await embed(text),
-      match_threshold: DUPLICATE_THRESHOLD,
-      match_count: 1,
-    });
-    if (matchError) throw matchError;
-    if (matches?.length) {
-      out.push({ text, result: "in_library", block_id: matches[0].id });
+    // Closeness alone isn't enough: the opposite of a stored claim is just as close, and needs its
+    // own research. If the comparison can't run, the claim is queued rather than dropped.
+    const { same } = await findStored(supabase, { text, embedding: await embed(text), threshold: DUPLICATE_THRESHOLD })
+      .catch((err) => {
+        console.error("queue_add couldn't compare with the library", err);
+        return { same: null };
+      });
+    if (same) {
+      out.push({ text, result: "in_library", block_id: same.id });
       continue;
     }
     const placeholder: Item[] = [{

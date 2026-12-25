@@ -10,6 +10,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { ask, compare, enqueue, exhibitsFor, hash, type Item, noEncyclopedias, remember, spentToday, today } from "./check.ts";
 import { factCheckLeads } from "./factcheck.ts";
+import { EMBEDDING_MODEL, exhibitId } from "./library.ts";
 import { RECHECK_SCHEMA, RECHECK_SYSTEM } from "./prompts.ts";
 
 type Embed = (text: string) => Promise<string>;
@@ -147,6 +148,7 @@ export async function reviseBlock(
   if (text !== block.claim_text) {
     update.claim_text = text;
     update.embedding = await embed(text);
+    update.embedding_model = EMBEDDING_MODEL;
     await logWording(supabase, blockId, block.claim_text, text, actor, "Researched");
   }
   const { error } = await supabase.from("blocks").update(update).eq("id", blockId);
@@ -182,7 +184,7 @@ export async function rewordBlock(
   if (relation !== "same") return { saved: false, relation };
 
   const { error } = await supabase.from("blocks")
-    .update({ claim_text: text, embedding: await embed(text) })
+    .update({ claim_text: text, embedding: await embed(text), embedding_model: EMBEDDING_MODEL })
     .eq("id", block_id);
   if (error) throw error;
   await logWording(supabase, block_id, block.claim_text, text, "becket", "Reworded by Becket");
@@ -259,11 +261,7 @@ async function replaceExhibits(
   for (const exhibit of exhibits) {
     let id = byUrl.get(exhibit.url);
     if (!id) {
-      const { data: saved, error: saveError } = await supabase.from("exhibits")
-        .insert({ source_url: exhibit.url, location: exhibit.location, source_type: exhibit.source_type })
-        .select("id").single();
-      if (saveError) throw saveError;
-      id = saved.id as string;
+      id = await exhibitId(supabase, exhibit);
       await supabase.from("block_exhibits").insert({ block_id: blockId, exhibit_id: id });
     }
     keep.add(id);

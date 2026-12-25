@@ -1,0 +1,142 @@
+// Run with: sh supabase/tests/run.sh --api
+// The embedding and the comparison are stand-ins: words in common place a claim on the map, and
+// "not" makes it the opposite. Everything else is the server function's own code.
+import { assertEquals } from "jsr:@std/assert@1";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+let calls = 0;
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ").filter((w) => w && w !== "not" && w !== "the").sort().join(" ");
+Deno.serve({ port: 3998, onListen: () => {} }, async (req) => {
+  calls++;
+  const body = await req.json();
+  const pairs = [...body.messages[0].content.matchAll(/(\d+)\. A: (.*)\n   B: (.*)/g)];
+  const results = pairs.map(([, i, a, b]) => ({
+    index: Number(i),
+    relation: plain(a) !== plain(b) ? "different" : / not /.test(a) === / not /.test(b) ? "same" : "opposite",
+  }));
+  return Response.json({
+    id: "m", type: "message", role: "assistant", model: body.model, stop_reason: "end_turn",
+    content: [{ type: "text", text: JSON.stringify({ results }) }], usage: { input_tokens: 10, output_tokens: 10 },
+  });
+});
+
+const { submitResults, linkBlocks } = await import("../functions/verify-api/check.ts");
+const { queueAdd } = await import("../functions/verify-api/batch.ts");
+const { reportDuplicates } = await import("../functions/verify-api/library.ts");
+
+const db = createClient("http://localhost:3999", "x", {
+  global: {
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.delete("authorization");
+      return fetch(String(input).replace("/rest/v1", ""), { ...init, headers });
+    },
+  },
+});
+const embed = (text: string) => {
+  const v = new Array(384).fill(0);
+  for (const w of plain(text).split(" ")) v[[...w].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 384, 7)] += 1;
+  if (/ not /.test(text)) v[0] += 0.3;
+  const size = Math.hypot(...v);
+  return Promise.resolve(JSON.stringify(v.map((x) => x / size)));
+};
+const must = async <T>(q: PromiseLike<{ data: T; error: unknown }>) => {
+  const { data, error } = await q;
+  if (error) throw error;
+  return data as NonNullable<T>;
+};
+const item = (text: string, tier: number, url: string, extra = {}) => ({
+  kind: "claim", text, tier, reason: "r", scope: null, as_of: null, resolve_by: null, quote: null,
+  exhibits: [{ url, location: "p. 1", source_type: "primary" }], ...extra,
+});
+let n = 0;
+async function research(...items: unknown[]) {
+  const key = `sentence ${++n}`;
+  await must(db.from("sentence_memory").insert({ sentence_hash: key, sentence_text: key, kind: "claim", outcome: [] }).select());
+  const [q] = await must(db.from("claim_queue").insert({ sentence_hash: key, sentence_text: key, page_url: "https://p.com" }).select("id"));
+  // deno-lint-ignore no-explicit-any
+  const { saved } = await submitResults(db as any, embed, { results: [{ queue_id: q.id, items: items as any }] });
+  assertEquals(saved, [{ queue_id: q.id, ok: true }]);
+  const [m] = await must(db.from("sentence_memory").select("outcome").eq("sentence_hash", key));
+  return m.outcome[0];
+}
+const like = (text: string) => must(db.from("blocks").select("id, tier, claim_text, embedding_model, block_exhibits(exhibits(source_url))").ilike("claim_text", text));
+
+Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, async (t) => {
+  await t.step("the same fact twice is one block with two sources", async () => {
+    await research(item("Brookhaven opened a public library in 2024.", 1, "https://a.gov/1"));
+    const second = await research(item("In 2024 Brookhaven opened a public library.", 1, "https://b.gov/2"));
+    const rows = await like("%Brookhaven%library%");
+    assertEquals(rows.length, 1);
+    assertEquals(rows[0].block_exhibits.length, 2);
+    assertEquals(rows[0].embedding_model, "gte-small");
+    assertEquals(second.block_id, rows[0].id);
+    assertEquals((await must(db.from("sightings").select("id").eq("block_id", rows[0].id))).length, 2);
+  });
+
+  await t.step("its opposite is a second block, with a proposed link", async () => {
+    await research(item("Brookhaven opened not a public library in 2024.", 4, "https://a.gov/1"));
+    assertEquals((await like("%Brookhaven%library%")).length, 2);
+    const links = await must(db.from("block_links").select("relation, status"));
+    assertEquals(links, [{ relation: "counters", status: "proposed" }]);
+    assertEquals((await must(db.from("exhibits").select("id").eq("source_url", "https://a.gov/1"))).length, 1);
+  });
+
+  await t.step("a different tier goes to review and changes nothing", async () => {
+    const found = await research(item("Brookhaven opened a public library in 2024.", 3, "https://c.gov/3"));
+    assertEquals(found.tier, 1);
+    const [row] = (await like("Brookhaven opened a public%"));
+    assertEquals(row.tier, 1);
+    const review = await must(db.from("review_items").select("kind, status, block_id, detail").eq("kind", "tier_mismatch"));
+    assertEquals(review.length, 1);
+    assertEquals([review[0].block_id, review[0].status, review[0].detail.stored_tier, review[0].detail.found_tier], [row.id, "open", 1, 3]);
+  });
+
+  await t.step("different layers of one label stay separate", async () => {
+    await research(
+      item("The senator raised his arm.", 1, "https://d.gov/4", { layer: "form", label: "salute" }),
+      item("The senator raised his arm.", 2, "https://d.gov/4", { layer: "meaning", label: "salute" }),
+    );
+    assertEquals((await like("The senator raised%")).length, 2);
+  });
+
+  await t.step("the batch queues a claim whose opposite is stored, and skips one that's stored", async () => {
+    // deno-lint-ignore no-explicit-any
+    await research(item("Glenville closed its hospital in 2025 after a vote.", 1, "https://e.gov/5"));
+    const { added } = await queueAdd(db as any, embed, { entries: [
+      { text: "Glenville closed not its hospital in 2025 after a vote.", source: "gdelt" },
+      { text: "In 2025 Glenville closed its hospital after a vote.", source: "gdelt" },
+    ] });
+    assertEquals(added.map((a) => a.result), ["queued", "in_library"]);
+  });
+
+  await t.step("stored duplicates are listed once and never merged", async () => {
+    const text = ["Ashford built a bridge in 1990.", "In 1990 Ashford built a bridge."];
+    for (const claim_text of text) {
+      await must(db.from("blocks").insert({ claim_text, tier: 2, embedding: await embed(claim_text), embedding_model: "gte-small" }).select());
+    }
+    // deno-lint-ignore no-explicit-any
+    const first = await reportDuplicates(db as any, {});
+    assertEquals(first.duplicates.length, 1);
+    const before = calls;
+    // deno-lint-ignore no-explicit-any
+    const again = await reportDuplicates(db as any, {});
+    assertEquals([again.compared, again.duplicates.length, calls - before], [0, 1, 0]);
+    assertEquals((await like("%Ashford%")).length, 2);
+  });
+
+  await t.step("a confirmed link isn't reset by a new proposal", async () => {
+    const [a, b] = await like("%Ashford%");
+    const link = { from_block_id: a.id, to_block_id: b.id, relation: "same_event" };
+    // deno-lint-ignore no-explicit-any
+    await linkBlocks(db as any, link);
+    await must(db.from("block_links").update({ status: "confirmed", confirmed_by: "becket" }).match(link).select());
+    // deno-lint-ignore no-explicit-any
+    await linkBlocks(db as any, link);
+    assertEquals(await must(db.from("block_links").select("status").match(link)), [{ status: "confirmed" }]);
+  });
+
+  await t.step("no stored tier changed", async () => {
+    assertEquals(await must(db.from("tier_history").select("id").not("old_tier", "is", null)), []);
+  });
+});
