@@ -1,7 +1,7 @@
 // Run with: sh supabase/tests/run.sh --api
 // The embedding and the comparison are stand-ins: words in common place a claim on the map, and
 // "not" makes it the opposite. Everything else is the server function's own code.
-import { assertEquals } from "jsr:@std/assert@1";
+import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 let calls = 0;
@@ -22,6 +22,7 @@ Deno.serve({ port: 3998, onListen: () => {} }, async (req) => {
 
 const { submitResults, linkBlocks } = await import("../functions/verify-api/check.ts");
 const { queueAdd } = await import("../functions/verify-api/batch.ts");
+const { auditAnswer, auditDraw, auditPool, auditReport } = await import("../functions/verify-api/audit.ts");
 const { reportDuplicates } = await import("../functions/verify-api/library.ts");
 
 const db = createClient("http://localhost:3999", "x", {
@@ -134,6 +135,43 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
     // deno-lint-ignore no-explicit-any
     await linkBlocks(db as any, link);
     assertEquals(await must(db.from("block_links").select("status").match(link)), [{ status: "confirmed" }]);
+  });
+
+  await t.step("an audit draws only researched facts, hides the tiers and adds up", async () => {
+    // deno-lint-ignore no-explicit-any
+    const d = db as any;
+    for (let i = 0; i < 8; i++) await research(item(`Town${i} has station${i} number${i}.`, i % 2 ? 4 : 1, `https://t.gov/${i}`));
+    const pool = await auditPool(d);
+    const imported = await like("%Ashford%"); // stored without a research history
+    assertEquals(pool.tier4.some((c) => imported.some((b) => b.id === c.id)), false);
+    await assertRejects(() => auditDraw(d, { size: 500 }), Error, "Only ");
+    assertEquals((await must(db.from("audits").select("id"))).length, 0);
+
+    const named = pool.tier4[0].id;
+    const { audit_id, entries } = await auditDraw(d, { size: 5, required_ids: [named] });
+    assertEquals(entries.length, 5);
+    assertEquals(JSON.stringify(entries).includes("tier"), false);
+    const key = await must(db.from("audit_entries").select("position, ai_tier, required").eq("audit_id", audit_id).order("position"));
+    assertEquals(key.filter((e) => e.required).length, 1);
+
+    // One wrong answer on a random pick, one entry left unanswered.
+    const random = key.filter((e) => !e.required);
+    const right = (tier: number) => tier === 1 ? "proves" : "disproves";
+    const { logged } = await auditAnswer(d, { audit_id, answers: [
+      { position: random[0].position, answer: "neither" },
+      ...[random[1], random[2], key.find((e) => e.required)!].map((e) => ({ position: e.position, answer: right(e.ai_tier) as "proves" })),
+    ] });
+    assertEquals(logged.map((l) => l.agrees), [false, true, true, true]);
+    const again = await auditAnswer(d, { audit_id, answers: [{ position: random[0].position, answer: "proves" }] });
+    assertEquals(again.logged[0].logged, false);
+
+    const report = await auditReport(d, { audit_id });
+    assertEquals([report.total, report.unanswered], [5, 1]);
+    assertEquals(report.random.all, { answered: 3, errors: 1, error_rate: 1 / 3 });
+    assertEquals(report.random.tier1.answered + report.random.tier4.answered, 3);
+    assertEquals(report.required_named_people, { answered: 1, errors: 0, error_rate: 0 });
+    assertEquals((await must(db.from("review_items").select("id").eq("kind", "audit_mismatch"))).length, 1);
+    assertEquals((await auditPool(d)).waiting, pool.waiting - 5);
   });
 
   await t.step("no stored tier changed", async () => {

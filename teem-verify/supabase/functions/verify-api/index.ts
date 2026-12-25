@@ -29,11 +29,16 @@
 //                                                     duplicates for review; merges nothing (see library.ts)
 //   add_say_do     { pair }                     -> a dated statement-action pair, entered by hand
 //                                                     (see saydo.ts); shown on say-do cards
+//   audit_pool     {}                           -> how many facts wait for audit (see audit.ts)
+//   audit_draw     { size?, required_ids? }     -> a new audit's entries, without the AI's tiers
+//   audit_answer   { audit_id, answers }        -> logs Becket's answers; mismatches go to review
+//   audit_report   { audit_id, notion_url? }    -> error rate by tier, with sample sizes
 //   spend          {}                           -> what Claude calls have cost so far today (UTC)
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { blockDetail, checkSentences, linkBlocks, lookupSentences, queueNext, spentToday, submitResults } from "./check.ts";
 import { checkExhibit, queueExhibit } from "./exhibits.ts";
+import { auditAnswer, auditDraw, auditPool, auditReport } from "./audit.ts";
 import { batchLog, batchStats, queueAdd } from "./batch.ts";
 import { challengeBlock, confirmBlock, prioritize, rewordBlock } from "./feedback.ts";
 import { readImages } from "./images.ts";
@@ -113,6 +118,8 @@ const EXPORT_TABLES = [
   "research_batches",
   "tier_guard_log",
   "review_items",
+  "audits",
+  "audit_entries",
 ];
 const PAGE_SIZE = 1000;
 
@@ -189,6 +196,14 @@ Deno.serve(async (req) => {
         return reply(await batchStats(supabase, body));
       case "batch_log":
         return reply(await batchLog(supabase, body));
+      case "audit_pool":
+        return reply(await auditPool(supabase));
+      case "audit_draw":
+        return reply(await auditDraw(supabase, body));
+      case "audit_answer":
+        return reply(await auditAnswer(supabase, body));
+      case "audit_report":
+        return reply(await auditReport(supabase, body));
       case "add_say_do":
         return reply(await addSayDo(supabase, body));
       case "spend":
