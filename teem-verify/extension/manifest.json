@@ -2,8 +2,9 @@
   "manifest_version": 3,
   "name": "TeemVerify (prototype)",
   "version": "0.2.0",
+  "minimum_chrome_version": "120",
   "description": "Labels claims on the page with the four Verify tiers. Personal prototype.",
-  "permissions": ["storage", "activeTab", "scripting"],
+  "permissions": ["storage", "activeTab", "scripting", "alarms"],
   "host_permissions": ["https://hfbmawmztowmjkphbqmg.supabase.co/*"],
   "background": {
     "service_worker": "background.js",

@@ -9,5 +9,7 @@ teem-verify/supabase/.temp/
 node_modules/
 dist/
 exports/
+teem-verify/extension/build.txt
+teem-verify/update.log
 .DS_Store
 Thumbs.db
