@@ -33,6 +33,15 @@ const RESULTS = [
     nonFact("forecast", "Measure 12 will lose by ten points in November 2027.", { resolve_by: "2027-11-02" }) ] },
 ].map((result, index) => ({ ...result, index, status: "from_library" }));
 
+// Facts the comment box can check amounts against (fact-check.js). "id" is the label's block_id.
+const FACTS = [
+  { id: "reyes", amount: 100e6, short: "$100M", source: "State filings",
+    reported: "Reported: $100M by Dalton Reyes (state filings)",
+    about: /\b(reyes|dalton|founder|guy|man|person|donor|billionaire|gave|give|giving|donat\w*|spen[dt]\w*|drop\w*|pour\w*|kill\w*|against|no campaign)\b/i },
+];
+// Words that make a posted comment's sentence a value, in this sample.
+const VALUE_WORDS = /\b(anti-?democratic|undemocratic|unfair|wrong|shouldn['’]t|should)\b/i;
+
 let sendToMarks;
 function drawLabels() {
   sendToMarks({ type: "tv-render", results: RESULTS, status: "done" }, {}, () => {});
@@ -66,7 +75,7 @@ function drawLabels() {
     }
     if (action === "reword") {
       add(wording, id, { old_text: item.text, new_text: payload.text, actor: "becket" });
-      item.text = payload.text;
+      for (const i of RESULTS.flatMap((r) => r.items)) if (i.block_id === id) i.text = payload.text;
       return { saved: true };
     }
     throw new Error("This demo page has no server, so nothing can be researched here.");

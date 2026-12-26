@@ -576,6 +576,13 @@
     if (focusItem && flashFocus) flash(focusItem);
   }
 
+  // Opens the card of one fact on the page. For code that runs beside this file, such as the
+  // demo page's comment box.
+  state.openBlock = (blockId, anchor) => {
+    const result = state.results.find((r) => r.items.some((i) => i.block_id === blockId));
+    if (result) openCard([result], anchor, undefined, result.items.find((i) => i.block_id === blockId));
+  };
+
   // The card's order: the tapped part (and its layers) first; each label's layers together,
   // in order (said or done, then what it's called, then what was meant).
   function cardGroups(items, focusItem) {

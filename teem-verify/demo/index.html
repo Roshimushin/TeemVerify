@@ -7,6 +7,7 @@
   <!-- The page to record the Verify demo from. It uses the extension's own marks.js and
        verify.css, with invented sample labels (story.js) and no server. Open it in Chrome. -->
   <link rel="stylesheet" href="../extension/content/verify.css">
+  <link rel="stylesheet" href="fact-check.css">
   <link rel="stylesheet" href="demo.css">
 </head>
 <body>
@@ -43,11 +44,18 @@
         <div class="comment"><b>Greg P.</b><p>The ads from both sides are unbearable.</p></div>
         <div class="comment"><b>Anh L.</b><p>Measure 12 will lose by ten points next November.</p></div>
       </div>
+      <form id="composer">
+        <label for="comment-text">Add a comment</label>
+        <textarea id="comment-text" rows="3"></textarea>
+        <button type="submit">Post</button>
+      </form>
     </section>
   </main>
 
   <script src="story.js"></script>
   <script src="../extension/content/marks.js"></script>
+  <script src="fact-check.js"></script>
+  <script src="comments.js"></script>
   <script>drawLabels();</script>
 </body>
 </html>
