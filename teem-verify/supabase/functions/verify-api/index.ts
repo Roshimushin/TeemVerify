@@ -134,6 +134,7 @@ const EXPORT_TABLES = [
   "audits",
   "audit_entries",
   "audit_links",
+  "audit_skips",
   "blind_versions",
   "blind_reviews",
 ];
