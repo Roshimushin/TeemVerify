@@ -50,6 +50,33 @@ async function showOnPage(tabId, progress) {
   }
 }
 
+// Reloading a page wipes its labels. When a tab with a finished check loads the same address
+// again, its saved labels are drawn again, with no server call. Chrome shows this code the
+// address, and lets it draw, only while the tab stays on the site where Becket clicked the
+// button, so no extra permission is needed. Some sites add their posts and comments a little
+// after the page loads, so the labels are drawn again twice to catch those.
+const REDRAW_AFTER_MS = [0, 1500, 4000];
+
+async function redrawAfterReload(tabId) {
+  const key = `check:${tabId}`;
+  const drawnAlready = await chrome.tabs.sendMessage(tabId, { type: "tv-ping" }).catch(() => false);
+  if (drawnAlready) return; // the page wasn't reloaded; it only changed its own address
+  let waited = 0;
+  for (const at of REDRAW_AFTER_MS) {
+    await new Promise((done) => setTimeout(done, at - waited));
+    waited = at;
+    // Read fresh each time: the tab may have moved on, or a new check may have started.
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    const { [key]: progress } = await chrome.storage.session.get(key);
+    if (!progress || progress.status === "running" || tab?.url !== progress.url) return;
+    await showOnPage(tabId, progress);
+  }
+}
+
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.status === "complete") redrawAfterReload(tabId);
+});
+
 // Reads the page's images. Exhibits come back whole (one item each, about whether the image is
 // real); the poster's own words in an image (memes) come back as sentences, image by image.
 async function readPageImages(images, dailyCapUsd) {
