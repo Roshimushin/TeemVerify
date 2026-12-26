@@ -44,7 +44,7 @@ Deno.serve({ port: 3998, onListen: () => {} }, async (req) => {
 
 const { submitResults, linkBlocks } = await import("../functions/verify-api/check.ts");
 const { queueAdd } = await import("../functions/verify-api/batch.ts");
-const { auditAnswer, auditDraw, auditPool, auditReport } = await import("../functions/verify-api/audit.ts");
+const { auditAnswer, auditDraw, auditPool, auditRelevance, auditReport } = await import("../functions/verify-api/audit.ts");
 const { challengeBlock, confirmBlock } = await import("../functions/verify-api/feedback.ts");
 const { sourcedTier } = await import("../functions/verify-api/library.ts");
 const { blindFinal, blindNext, blindPick, blindPrepare, blindReport } = await import("../functions/verify-api/blind.ts");
@@ -197,6 +197,28 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
     assertEquals(report.required_named_people, { answered: 1, errors: 0, error_rate: 0 });
     assertEquals((await must(db.from("review_items").select("id").eq("kind", "audit_mismatch"))).length, 1);
     assertEquals((await auditPool(d)).waiting, pool.waiting - 5);
+
+    // Relevance is a second answer: apart from accuracy, final, and never a hint about the tier.
+    const tiers = () => must(db.from("blocks").select("id, tier").order("id"));
+    const before = await tiers();
+    const open = random[3].position;
+    const only = await auditAnswer(d, { audit_id, answers: [{ position: open, matters: false }] });
+    assertEquals(only.logged, [{ position: open, matters_logged: true }]);
+    const late = await auditAnswer(d, { audit_id, answers: [{ position: random[0].position, matters: true }] });
+    assertEquals(late.logged, [{ position: random[0].position, matters_logged: true }]);
+    const both = await auditAnswer(d, { audit_id, answers: [{ position: open, answer: right(random[3].ai_tier) as "proves", matters: true }] });
+    assertEquals([both.logged[0].logged, both.logged[0].agrees, both.logged[0].matters_logged], [true, true, false]);
+    await assertRejects(() => auditAnswer(d, { audit_id, answers: [{ position: open }] }), Error, "needs answer");
+    // deno-lint-ignore no-explicit-any
+    await assertRejects(() => auditAnswer(d, { audit_id, answers: [{ position: open, matters: "yes" as any }] }), Error, "true or false");
+
+    const after = await auditReport(d, { audit_id });
+    assertEquals(after.random.all, { answered: 4, errors: 1, error_rate: 1 / 4 });
+    assertEquals(after.relevance, { random: { answered: 2, matters: 1 }, required_named_people: { answered: 0, matters: 0 } });
+    assertEquals(after.mismatches.length, 1);
+    const claimAt = (position: number) => entries.find((e) => e.position === position)!.claim;
+    assertEquals(await auditRelevance(d), { matters: [claimAt(random[0].position)], does_not_matter: [claimAt(open)] });
+    assertEquals(await tiers(), before);
   });
 
   await t.step("blind review hides names and tiers, logs both picks, and changes no tier", async () => {

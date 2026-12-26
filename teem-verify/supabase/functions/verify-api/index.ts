@@ -38,14 +38,15 @@
 //   audit_pool     {}                           -> how many facts wait for audit (see audit.ts)
 //   audit_draw     { size?, required_ids? }     -> a new audit's entries, without the AI's tiers
 //   audit_answer   { audit_id, answers }        -> logs Becket's answers; mismatches go to review
-//   audit_report   { audit_id, notion_url? }    -> error rate by tier, with sample sizes
+//   audit_report   { audit_id, notion_url? }    -> error rate by tier, with sample sizes; relevance apart
+//   audit_relevance {}                          -> claims Becket said would or wouldn't matter to voters
 //   ping           {}                           -> { ok: true } if the server is up; free, touches no data
 //   spend          {}                           -> what Claude calls have cost so far today (UTC)
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { blockDetail, checkSentences, linkBlocks, lookupSentences, queueNext, spentToday, submitResults } from "./check.ts";
 import { checkExhibit, queueExhibit } from "./exhibits.ts";
-import { auditAnswer, auditDraw, auditPool, auditReport } from "./audit.ts";
+import { auditAnswer, auditDraw, auditPool, auditRelevance, auditReport } from "./audit.ts";
 import { blindFinal, blindNext, blindPick, blindPrepare, blindReport } from "./blind.ts";
 import { batchLog, batchStats, queueAdd } from "./batch.ts";
 import { challengeBlock, confirmBlock, prioritize, rewordBlock } from "./feedback.ts";
@@ -216,6 +217,8 @@ Deno.serve(async (req) => {
         return reply(await auditAnswer(supabase, body));
       case "audit_report":
         return reply(await auditReport(supabase, body));
+      case "audit_relevance":
+        return reply(await auditRelevance(supabase));
       case "blind_next":
         return reply(await blindNext(supabase, body));
       case "blind_prepare":

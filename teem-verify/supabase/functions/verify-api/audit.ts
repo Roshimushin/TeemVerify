@@ -1,5 +1,7 @@
 // Becket's audit of researched Tier 1 and Tier 4 facts (see .claude/skills/audit). He says what the
 // source shows before he sees the AI's tier. Nothing here changes a tier: mismatches go to review.
+// He also says whether the fact would matter to a lot of voters. That's stored and reported apart
+// from accuracy, and only helps choose what gets researched next.
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { exhibitsFor } from "./check.ts";
@@ -38,23 +40,38 @@ export async function auditDraw(
   return { audit_id: auditId, entries };
 }
 
-// Logs answers. Each is final: a second answer to the same entry is refused.
+type AuditAnswer = { position: number; answer?: Answer; matters?: boolean; note?: string };
+
+// Logs answers. The two questions can be answered together or apart, and each answer is final: a
+// second answer to the same question is refused.
 export async function auditAnswer(
   supabase: SupabaseClient,
-  { audit_id, answers }: { audit_id: string; answers: { position: number; answer: Answer; note?: string }[] },
+  { audit_id, answers }: { audit_id: string; answers: AuditAnswer[] },
 ) {
   if (!audit_id || !Array.isArray(answers)) throw new Error("audit_answer needs audit_id and answers");
-  const bad = answers.find((a) => !Object.hasOwn(ANSWERS, a.answer));
-  if (bad) throw new Error(`Entry ${bad.position}: answer must be proves, disproves or neither`);
+  // Everything is checked before anything is saved.
+  for (const { position, answer, matters } of answers) {
+    if (answer === undefined && matters === undefined) throw new Error(`Entry ${position}: needs answer, matters or both`);
+    if (answer !== undefined && !Object.hasOwn(ANSWERS, answer)) {
+      throw new Error(`Entry ${position}: answer must be proves, disproves or neither`);
+    }
+    if (matters !== undefined && typeof matters !== "boolean") throw new Error(`Entry ${position}: matters must be true or false`);
+  }
   const logged = [];
-  for (const { position, answer, note } of answers) {
+  for (const { position, answer, matters, note } of answers) {
+    const mattersLogged = matters === undefined ? {} : { matters_logged: await logMatters(supabase, audit_id, position, matters) };
+    if (answer === undefined) {
+      // No tier here: the accuracy question may still be open.
+      logged.push({ position, ...mattersLogged });
+      continue;
+    }
     const { data: entry, error } = await supabase.from("audit_entries")
       .update({ answer, note: note ?? null, answered_at: new Date().toISOString() })
       .eq("audit_id", audit_id).eq("position", position).is("answer", null)
       .select("block_id, claim_text, ai_tier").maybeSingle();
     if (error) throw error;
     if (!entry) {
-      logged.push({ position, logged: false, reason: "No such entry, or it was already answered" });
+      logged.push({ position, logged: false, reason: "No such entry, or it was already answered", ...mattersLogged });
       continue;
     }
     const agrees = ANSWERS[answer] === entry.ai_tier;
@@ -65,13 +82,24 @@ export async function auditAnswer(
       });
       if (reviewError) throw reviewError;
     }
-    logged.push({ position, logged: true, ai_tier: entry.ai_tier, agrees });
+    logged.push({ position, logged: true, ai_tier: entry.ai_tier, agrees, ...mattersLogged });
   }
   return { logged };
 }
 
+// False if there's no such entry, or the question was already answered.
+async function logMatters(supabase: SupabaseClient, auditId: string, position: number, matters: boolean) {
+  const { data, error } = await supabase.from("audit_entries")
+    .update({ matters_to_voters: matters, matters_answered_at: new Date().toISOString() })
+    .eq("audit_id", auditId).eq("position", position).is("matters_to_voters", null)
+    .select("position").maybeSingle();
+  if (error) throw error;
+  return Boolean(data);
+}
+
 // The error rate with its sample size, by tier. Required claims about named people are counted
-// apart, because they weren't picked at random.
+// apart, because they weren't picked at random. Relevance is a separate part of the report and never
+// touches the error rate.
 export async function auditReport(
   supabase: SupabaseClient,
   { audit_id, notion_url }: { audit_id: string; notion_url?: string },
@@ -82,7 +110,7 @@ export async function auditReport(
     if (error) throw error;
   }
   const { data, error } = await supabase.from("audit_entries")
-    .select("position, required, claim_text, ai_tier, answer, note").eq("audit_id", audit_id).order("position");
+    .select("position, required, claim_text, ai_tier, answer, note, matters_to_voters").eq("audit_id", audit_id).order("position");
   if (error) throw error;
   const answered = data.filter((e) => e.answer);
   const wrong = (e: { answer: Answer; ai_tier: number }) => ANSWERS[e.answer] !== e.ai_tier;
@@ -91,6 +119,10 @@ export async function auditReport(
     return { answered: entries.length, errors, error_rate: entries.length ? errors / entries.length : null };
   };
   const random = answered.filter((e) => !e.required);
+  const relevance = (entries: typeof data) => {
+    const rated = entries.filter((e) => e.matters_to_voters !== null);
+    return { answered: rated.length, matters: rated.filter((e) => e.matters_to_voters).length };
+  };
   return {
     total: data.length,
     unanswered: data.length - answered.length,
@@ -100,6 +132,20 @@ export async function auditReport(
       tier4: rate(random.filter((e) => e.ai_tier === 4)),
     },
     required_named_people: rate(answered.filter((e) => e.required)),
-    mismatches: answered.filter(wrong),
+    mismatches: answered.filter(wrong).map(({ matters_to_voters: _, ...entry }) => entry),
+    relevance: {
+      random: relevance(data.filter((e) => !e.required)),
+      required_named_people: relevance(data.filter((e) => e.required)),
+    },
   };
+}
+
+// Every claim rated for relevance in any audit, newest first: a signal for what to research next.
+export async function auditRelevance(supabase: SupabaseClient) {
+  const { data, error } = await supabase.from("audit_entries")
+    .select("claim_text, matters_to_voters").not("matters_to_voters", "is", null)
+    .order("matters_answered_at", { ascending: false }).limit(1000);
+  if (error) throw error;
+  const claims = (matters: boolean) => data.filter((e) => e.matters_to_voters === matters).map((e) => e.claim_text);
+  return { matters: claims(true), does_not_matter: claims(false) };
 }
