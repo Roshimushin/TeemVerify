@@ -9,8 +9,9 @@ Becket checks a sample of researched claims, 10 by default. In each ten, eight a
 claims, where judgment and bias come in, and two are random text facts, which guard against a real
 quote being misread. An audit never changes a tier or a rule.
 
-Each entry asks what the evidence shows, and whether the claim would matter to a lot of voters. The second is stored apart and only helps choose what gets researched next. It never
-affects which facts are drawn, which stay random.
+Each entry asks what the evidence shows, and whether the claim would matter to a lot of voters. The
+voters answer is stored apart and only helps choose what gets researched next. It never affects
+which claims are drawn, which stay random.
 
 Call the server with `sh teem-verify/scripts/verify-api.sh '<json>'`.
 
