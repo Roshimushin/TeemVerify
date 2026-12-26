@@ -637,6 +637,11 @@ html.tv-xray .tv-chip {
   font-size: 12px;
 }
 
+/* "display: flex" above would otherwise keep the empty button visible as a white dot. */
+.tv-select[hidden] {
+  display: none;
+}
+
 .tv-select button {
   padding: 3px 10px;
   border: 0;

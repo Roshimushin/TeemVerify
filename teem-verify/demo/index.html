@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Measure 12: Verify demo</title>
+  <!-- The page to record the Verify demo from. It uses the extension's own marks.js and
+       verify.css, with invented sample labels (story.js) and no server. Open it in Chrome. -->
+  <link rel="stylesheet" href="../extension/content/verify.css">
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+  <main>
+    <p class="invented">Invented example. The people, the measure and the sources aren't real.</p>
+
+    <article>
+      <p class="kicker">State politics</p>
+      <h1>Measure 12 would tax the state's richest residents once. The fight over it is already expensive.</h1>
+      <p class="byline">Northvale Courier · December 2026</p>
+
+      <p>Voters will decide next November on Measure 12, a one-time 5% tax on billionaires who live in the state. The measure applies only to residents worth over $1B. State analysts put that at roughly 200 people.</p>
+      <p>Most of the money against it comes from one person. Tech founder Dalton Reyes gave $100M to the No campaign and funded two countermeasures.</p>
+
+      <p>Both campaigns are already on the air.</p>
+      <div class="ads">
+        <figure>
+          <figcaption>Ad from the No campaign</figcaption>
+          <blockquote>It could tax your retirement.</blockquote>
+        </figure>
+        <figure>
+          <figcaption>Ad from the Yes campaign</figcaption>
+          <blockquote>Measure 12 will fund every public school in the state for ten years.</blockquote>
+        </figure>
+      </div>
+
+      <p>The full text of the measure and its fiscal note are on the state elections website.</p>
+    </article>
+
+    <section class="thread" aria-labelledby="thread-title">
+      <h2 id="thread-title">Comments</h2>
+      <div id="comments">
+        <div class="comment"><b>Marisol T.</b><p>One person shouldn't be able to spend this much on a ballot measure.</p></div>
+        <div class="comment"><b>Greg P.</b><p>The ads from both sides are unbearable.</p></div>
+        <div class="comment"><b>Anh L.</b><p>Measure 12 will lose by ten points next November.</p></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="story.js"></script>
+  <script src="../extension/content/marks.js"></script>
+  <script>drawLabels();</script>
+</body>
+</html>

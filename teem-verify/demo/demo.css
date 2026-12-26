@@ -1,0 +1,23 @@
+/* The demo page's own look. The marks, chips and cards come from the extension's verify.css. */
+body { margin: 0; background: #f6f7f9; color: #1c1f24; font: 18px/1.6 Georgia, serif; }
+main { max-width: 720px; margin: 0 auto; padding: 16px 16px 120px; }
+.invented { margin: 0 0 12px; color: #5d6470; font: 12px/1.5 system-ui, sans-serif; }
+article, .thread { padding: 24px 28px; border: 1px solid #e3e6eb; border-radius: 10px; background: #fff; }
+.thread { margin-top: 20px; font: 16px/1.5 system-ui, sans-serif; }
+.kicker { margin: 0 0 8px; color: #5d6470; font: 600 13px system-ui, sans-serif; }
+h1 { margin: 0 0 10px; font-size: 32px; line-height: 1.2; text-wrap: balance; }
+h2 { margin: 0 0 16px; font: 600 18px system-ui, sans-serif; }
+.byline { margin: 0 0 20px; color: #5d6470; font: 14px system-ui, sans-serif; }
+.ads { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+figure { margin: 0; padding: 14px 16px; border: 1px solid #e3e6eb; border-radius: 8px; background: #f6f7f9; }
+figcaption { margin-bottom: 6px; color: #5d6470; font: 13px system-ui, sans-serif; }
+blockquote { margin: 0; font-size: 20px; line-height: 1.4; }
+.comment { margin: 0 0 16px; }
+.comment b { font-size: 14px; color: #5d6470; }
+.comment p { margin: 2px 0 0; overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  article, .thread { padding: 18px 16px; }
+  h1 { font-size: 26px; }
+  .ads { grid-template-columns: 1fr; }
+}
