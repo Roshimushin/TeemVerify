@@ -44,7 +44,7 @@ Deno.serve({ port: 3998, onListen: () => {} }, async (req) => {
 
 const { submitResults, linkBlocks } = await import("../functions/verify-api/check.ts");
 const { queueAdd } = await import("../functions/verify-api/batch.ts");
-const { auditAnswer, auditDraw, auditPool, auditRelevance, auditReport } = await import("../functions/verify-api/audit.ts");
+const { auditAnswer, auditCandidates, auditChain, auditDraw, auditPool, auditRelevance, auditReport } = await import("../functions/verify-api/audit.ts");
 const { challengeBlock, confirmBlock } = await import("../functions/verify-api/feedback.ts");
 const { sourcedTier } = await import("../functions/verify-api/library.ts");
 const { blindFinal, blindNext, blindPick, blindPrepare, blindReport } = await import("../functions/verify-api/blind.ts");
@@ -219,6 +219,88 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
     const claimAt = (position: number) => entries.find((e) => e.position === position)!.claim;
     assertEquals(await auditRelevance(d), { matters: [claimAt(random[0].position)], does_not_matter: [claimAt(open)] });
     assertEquals(await tiers(), before);
+  });
+
+  await t.step("a mixed audit draws 8 cause claims and 2 text facts, and reports them apart", async () => {
+    // deno-lint-ignore no-explicit-any
+    const d = db as any;
+    const tiers = () => must(db.from("blocks").select("id, tier").order("id"));
+    // Tiers 2 and 3 can only come in as cause claims. The last one has tier 1.
+    const causes: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      causes.push((await research(item(`Policy${i} raised price${i} by amount${i}.`, i === 9 ? 1 : 2 + i % 2, `https://c.gov/${i}`))).block_id as string);
+    }
+    for (let i = 0; i < 6; i++) await research(item(`Law${i} sets rate${i} at level${i}.`, 1, `https://l.gov/${i}`));
+    const { candidates } = await auditCandidates(d);
+    assertEquals(causes.every((id) => candidates.some((c: { id: string }) => c.id === id)), true);
+    assertEquals(JSON.stringify(candidates).includes("tier"), false);
+    await must(db.from("block_links").insert(causes.map((id) => ({ from_block_id: id === causes[0] ? causes[1] : causes[0], to_block_id: id, relation: "counters" }))).select());
+
+    const before = await tiers();
+    await assertRejects(() => auditDraw(d, { size: 10, cause_ids: [crypto.randomUUID()] }), Error, "Every cause claim");
+    const { audit_id, entries, mix } = await auditDraw(d, { size: 10, cause_ids: causes });
+    assertEquals(mix, { cause: 8, text: 2, cause_wanted: 8, cause_short: 0, named_people: 0 });
+    assertEquals(JSON.stringify(entries).includes("tier"), false);
+    const key = await must(db.from("audit_entries").select("position, block_id, kind, ai_tier").eq("audit_id", audit_id).order("position"));
+    assertEquals(key.every((e) => (e.kind === "cause") === causes.includes(e.block_id)), true);
+    // deno-lint-ignore no-explicit-any
+    const drawn = entries.filter((e) => e.kind === "cause") as any[];
+    // Each has the counterpoint proposed above, from either side of the link.
+    assertEquals(drawn.every((e) => e.linked.some((l: { relation: string }) => l.relation === "counters")), true);
+
+    const cause = key.filter((e) => e.kind === "cause");
+    const text = key.filter((e) => e.kind === "text");
+    const two = cause.find((e) => e.ai_tier === 2)!;
+    const three = cause.find((e) => e.ai_tier === 3)!;
+    await assertRejects(() => auditChain(d, { audit_id, chains: [{ position: text[0].position, links: ["x"] }] }), Error, "isn't a cause claim");
+    await assertRejects(() => auditChain(d, { audit_id, chains: [{ position: two.position, links: [] }] }), Error, "at least one link");
+    await auditChain(d, { audit_id, chains: [{ position: two.position, links: ["old wording"] }] });
+    await auditChain(d, { audit_id, chains: cause.map((e) => ({ position: e.position, links: ["A changed B.", "B raised C."] })) });
+
+    // deno-lint-ignore no-explicit-any
+    const say = async (answers: any[]) => (await auditAnswer(d, { audit_id, answers })).logged as any[];
+    await assertRejects(() => say([{ position: two.position, answer: "proves" }]), Error, "link by link");
+    await assertRejects(() => say([{ position: text[0].position, link: 1, supports: "weakly" }]), Error, "text fact");
+    await assertRejects(() => say([{ position: two.position, link: 1, supports: "sort of" }]), Error, "strongly, weakly");
+    await assertRejects(() => say([{ position: two.position, supports: "weakly" }]), Error, "go together");
+
+    const reviews = async () => (await must(db.from("review_items").select("id").eq("kind", "audit_mismatch"))).length;
+    const reviewsBefore = await reviews();
+    // The tier shows only once every link is answered.
+    assertEquals(await say([{ position: two.position, link: 1, supports: "strongly", matters: true }]),
+      [{ position: two.position, link: 1, logged: true, links_left: 1, matters_logged: true }]);
+    assertEquals((await say([{ position: two.position, link: 1, supports: "weakly" }]))[0].logged, false);
+    await assertRejects(() => auditChain(d, { audit_id, chains: [{ position: two.position, links: ["new"] }] }), Error, "already has an answer");
+    const [done] = await say([{ position: two.position, link: 2, supports: "weakly" }]);
+    assertEquals([done.weakest_link, done.ai_tier, done.agrees], ["weakly", 2, true]);
+    const clash = await say([1, 2].map((link) => ({ position: three.position, link, supports: "strongly" })));
+    assertEquals([clash[1].weakest_link, clash[1].ai_tier, clash[1].agrees], ["strongly", 3, false]);
+    assertEquals(await reviews(), reviewsBefore + 1);
+    await say([{ position: text[0].position, answer: text[0].ai_tier === 1 ? "proves" : "disproves" }]);
+
+    const report = await auditReport(d, { audit_id });
+    assertEquals([report.total, report.text_facts, report.unanswered], [10, 2, 1]);
+    assertEquals(report.random.all, { answered: 1, errors: 0, error_rate: 0 });
+    assertEquals(report.mismatches, []);
+    assertEquals([report.cause_claims.wanted, report.cause_claims.short], [8, 0]);
+    assertEquals(report.cause_claims.random,
+      { claims: 8, finished: 2, conflicts: 1, links_answered: 4, strongly: 3, weakly: 1, not_at_all: 0 });
+    assertEquals(report.cause_claims.claims.filter((c) => !c.finished).some((c) => "ai_tier" in c), false);
+    assertEquals(report.relevance.random, { answered: 1, matters: 1 });
+
+    // Too few cause claims: text facts fill the rest and the shortfall is stated.
+    const left = causes.filter((id) => !key.some((e) => e.block_id === id));
+    const second = await auditDraw(d, { size: 5, cause_ids: left });
+    assertEquals(second.mix, { cause: 2, text: 3, cause_wanted: 4, cause_short: 2, named_people: 0 });
+    assertEquals((await auditReport(d, { audit_id: second.audit_id })).cause_claims.short, 2);
+    await assertRejects(() => auditDraw(d, { size: 500, cause_ids: [] }), Error, "Only 0 cause claims");
+
+    // A claim about a named person comes on top of the ten and never takes a random place.
+    const named = (await research(item("Mayor Quill banned every bicycle downtown.", 4, "https://q.gov/1"))).block_id as string;
+    for (let i = 0; i < 2; i++) await research(item(`Rule${i} covers zone${i} fully${i}.`, 1, `https://r.gov/${i}`));
+    const third = await auditDraw(d, { size: 1, cause_ids: [], required_ids: [named] });
+    assertEquals(third.mix, { cause: 0, text: 1, cause_wanted: 1, cause_short: 1, named_people: 1 });
+    assertEquals((await tiers()).filter((b) => before.some((x) => x.id === b.id)), before);
   });
 
   await t.step("blind review hides names and tiers, logs both picks, and changes no tier", async () => {

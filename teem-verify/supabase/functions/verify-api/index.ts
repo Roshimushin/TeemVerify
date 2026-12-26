@@ -36,9 +36,13 @@
 //   add_say_do     { pair }                     -> a dated statement-action pair, entered by hand
 //                                                     (see saydo.ts); shown on say-do cards
 //   audit_pool     {}                           -> how many facts wait for audit (see audit.ts)
-//   audit_draw     { size?, required_ids? }     -> a new audit's entries, without the AI's tiers
+//   audit_candidates {}                         -> every researched claim waiting for audit, no tiers
+//   audit_draw     { size?, cause_ids?, required_ids? } -> a new audit's entries, without the AI's
+//                                                     tiers; with cause_ids, 8 in 10 are cause claims
+//   audit_chain    { audit_id, chains }         -> the links each cause claim was split into
 //   audit_answer   { audit_id, answers }        -> logs Becket's answers; mismatches go to review
-//   audit_report   { audit_id, notion_url? }    -> error rate by tier, with sample sizes; relevance apart
+//   audit_report   { audit_id, notion_url? }    -> error rate by tier for text facts; cause claims
+//                                                     and relevance apart
 //   audit_relevance {}                          -> claims Becket said would or wouldn't matter to voters
 //   ping           {}                           -> { ok: true } if the server is up; free, touches no data
 //   spend          {}                           -> what Claude calls have cost so far today (UTC)
@@ -46,7 +50,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { blockDetail, checkSentences, linkBlocks, lookupSentences, queueNext, spentToday, submitResults } from "./check.ts";
 import { checkExhibit, queueExhibit } from "./exhibits.ts";
-import { auditAnswer, auditDraw, auditPool, auditRelevance, auditReport } from "./audit.ts";
+import { auditAnswer, auditCandidates, auditChain, auditDraw, auditPool, auditRelevance, auditReport } from "./audit.ts";
 import { blindFinal, blindNext, blindPick, blindPrepare, blindReport } from "./blind.ts";
 import { batchLog, batchStats, queueAdd } from "./batch.ts";
 import { challengeBlock, confirmBlock, prioritize, rewordBlock } from "./feedback.ts";
@@ -129,6 +133,7 @@ const EXPORT_TABLES = [
   "review_items",
   "audits",
   "audit_entries",
+  "audit_links",
   "blind_versions",
   "blind_reviews",
 ];
@@ -211,6 +216,10 @@ Deno.serve(async (req) => {
         return reply(await batchLog(supabase, body));
       case "audit_pool":
         return reply(await auditPool(supabase));
+      case "audit_candidates":
+        return reply(await auditCandidates(supabase));
+      case "audit_chain":
+        return reply(await auditChain(supabase, body));
       case "audit_draw":
         return reply(await auditDraw(supabase, body));
       case "audit_answer":
