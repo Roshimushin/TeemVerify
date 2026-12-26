@@ -8,6 +8,10 @@ description: Draws an audit of researched facts for Becket and writes it to Noti
 Becket checks a sample of researched Tier 1 and Tier 4 facts. The default is 60; later audits are
 about 10 a week. An audit never changes a tier or a rule.
 
+Each entry asks two short questions: what the source shows, and whether the fact would matter to a
+lot of voters. The second is stored apart and only helps choose what gets researched next. It never
+affects which facts are drawn, which stay random.
+
 Call the server with `sh teem-verify/scripts/verify-api.sh '<json>'`.
 
 ## Draw one (`/audit N`)
@@ -26,21 +30,32 @@ Call the server with `sh teem-verify/scripts/verify-api.sh '<json>'`.
    one short entry per fact, in the order given:
 
    > **1.** <claim> (<scope>, as of <date>)
+   > <One plain sentence for each technical term, only if there is one>
    > From <source name>: "<exact passage>" <link>
    > Does this source prove the claim, disprove it, or neither?
+   > Would this matter to a lot of voters? Yes or no.
 
    Write it to be read aloud: plain sentences, no tables, no codes. Don't mention tiers, don't say
    which entries are required, and don't hint at an answer.
+
+   Explain any term in the claim or the passage that an ordinary reader might misread, before the
+   passage. Example: "To itemize means to list your deductions one by one on a tax return instead of
+   taking the standard amount." Say only what the term means in general, never how it bears on this
+   claim.
 6. `{"action":"audit_report","audit_id":"...","notion_url":"..."}` saves the page's address.
 
 ## Take answers
 
 Becket may answer by voice, in any order, over several sittings. "Proves", "disproves" and
-"neither" are the only answers; if one is unclear, ask about that entry only.
+"neither" are the only answers to the first question, and yes or no to the second; if one is unclear,
+ask about that entry only. Reasons are optional, so don't ask for them. "True, but not worth my time"
+answers only the second question.
 
-1. `{"action":"audit_answer","audit_id":"...","answers":[{"position":1,"answer":"proves","note":"..."}]}`.
+1. `{"action":"audit_answer","audit_id":"...","answers":[{"position":1,"answer":"proves","matters":true,"note":"..."}]}`.
+   `matters` is the second question. Either one can be left out and logged later, also on entries
+   answered before this question existed.
    An answer is final once logged, so read back anything uncertain first.
-2. Add the answer and the AI's tier under each entry, now that Becket has answered it.
+2. Add both answers under each entry, and the AI's tier once Becket has answered the first question.
 3. Mismatches are queued for review by the server. Don't argue for the AI's tier.
 
 ## Report
@@ -52,6 +67,9 @@ Becket may answer by voice, in any order, over several sittings. "Proves", "disp
 - Apart from those, the claims about named people. They weren't picked at random, so never add them
   to the error rate.
 - How many entries are unanswered, and each mismatch in one line.
+- Under its own heading, "Relevance", from `relevance`: how many would matter to a lot of voters, with
+  the sample size, and named people apart. Never mix it with the error rate. It's one person's guess
+  about others, so call it a signal.
 
 If several mismatches share a cause, propose a rule change as a note for Becket. Never edit the
 Fact Library Rules or `prompts.ts`.

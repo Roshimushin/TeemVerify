@@ -29,6 +29,11 @@ exhibits support (dates, figures, votes, quotes), not only the block the sentenc
    1. `becket_pick`: all of them, always first.
    2. Then rotate one entry at a time across `page` (seen on pages Becket read), `trending`
       (today's news) and `fact_checker_seed`, so no one stream fills the batch.
+      Within a stream, start with topics likely to matter to a lot of voters.
+      `sh teem-verify/scripts/verify-api.sh '{"action":"audit_relevance"}'` lists the claims Becket
+      rated in audits. It's one person's guess about others: use it to order entries, never to skip
+      one or to grade it. Balance the topics across viewpoints: don't research two entries in a row
+      that mostly concern one side when the stream has one that concerns another.
    Research every entry exactly as the `research-queue` skill says (read it first: it holds the
    grading steps, layers, base rates, contested claims, say-do and the exhibit rules), and
    follow the Fact Library Rules for every tier. Submit each entry as soon as it's done, one
