@@ -1,0 +1,80 @@
+/* Fact check as you type (fact-check.js). The colors come from the extension's verify.css. */
+
+/* The textarea and the copy behind it share one grid cell and the same text layout, so the
+   copy's underlines sit exactly under the words, and the box grows with the text. */
+.fc-box { position: relative; display: grid; }
+.fc-text,
+.fc-copy {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 5.5em;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--tv-border);
+  border-radius: 8px;
+  font: 16px/1.5 system-ui, sans-serif;
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.fc-text { position: relative; overflow: hidden; resize: none; background: transparent; color: inherit; }
+.fc-text:focus-visible { outline: 2px solid var(--tv-tier1); outline-offset: 1px; }
+.fc-copy { border-color: transparent; color: transparent; }
+.fc-near {
+  text-decoration: underline dotted 2px var(--tv-tier4);
+  text-underline-offset: 3px;
+}
+
+.fc-popover {
+  position: absolute;
+  z-index: 10;
+  width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid var(--tv-border);
+  border-radius: var(--tv-radius);
+  background: var(--tv-surface);
+  box-shadow: var(--tv-shadow);
+  font: 14px/1.45 var(--tv-font);
+}
+.fc-popover[hidden] { display: none; }
+.fc-popover p { margin: 0 0 10px; }
+.fc-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.fc-buttons button {
+  min-height: 36px;
+  padding: 4px 14px;
+  border: 1px solid var(--tv-border);
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: 600 14px var(--tv-font);
+  cursor: pointer;
+}
+.fc-buttons .fc-fix { border-color: var(--tv-tier1); background: var(--tv-tier1); color: #fff; }
+
+/* The row keeps its height, so nothing jumps when a chip appears. */
+.fc-chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; margin: 8px 0; }
+.fc-cite,
+.fc-source {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border: 1px solid var(--tv-border);
+  border-radius: 999px;
+  background: var(--tv-surface);
+  color: var(--tv-muted);
+  font: 600 12px/1.8 var(--tv-font);
+}
+.fc-cite { border-style: dashed; cursor: pointer; }
+.fc-source::before {
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--tv-tier1);
+  content: "";
+}
+button.fc-source { cursor: pointer; }
+.fc-remove { margin: 0 -4px 0 4px; padding: 0 4px; border: 0; background: none; color: inherit; font-size: 14px; cursor: pointer; }

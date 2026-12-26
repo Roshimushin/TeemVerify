@@ -15,6 +15,10 @@ blockquote { margin: 0; font-size: 20px; line-height: 1.4; }
 .comment { margin: 0 0 16px; }
 .comment b { font-size: 14px; color: #5d6470; }
 .comment p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.comment .fc-source { margin-top: 6px; }
+#composer { margin-top: 24px; padding-top: 16px; border-top: 1px solid #e3e6eb; }
+#composer label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; }
+#composer > button { min-height: 40px; padding: 6px 20px; border: 0; border-radius: 8px; background: #1c1f24; color: #fff; font: 600 15px system-ui, sans-serif; cursor: pointer; }
 
 @media (max-width: 600px) {
   article, .thread { padding: 18px 16px; }
