@@ -27,6 +27,16 @@ For every item also give "quote": the words in the original sentence that this i
 const DOUBT_RULES = `When there is reasonable doubt, use the less certain tier: Tier 2 rather than Tier 1, Tier 3 rather than Tier 4.
 A claim nobody could ever check (a private act that would leave no record) stays Tier 3 unless there is affirmative proof it's false; if nothing supports it, the reason is "No evidence presented." Time passing, or nobody speaking up, is never proof of falsity: true things can stay hidden for years. The expected-evidence test applies only when the evidence would have to exist by now and a documented search looked where it would be.`;
 
+// Used by both the first check and the re-check (approved by Becket, Dec 27, 2026).
+const ONLY_SOURCE_RULES = `## Who's saying it
+"Police say 29 officers were hurt" and "29 officers were hurt" are different claims. The first only needs a record of the statement; the second needs evidence of the injuries.
+- Trace each report to where it started. Ten news stories repeating one statement are one source. Independent evidence is a record, recording, document or witness that doesn't come from that source, including what a reporter saw or obtained.
+- When every report of a claim traces back to someone involved in what it describes (they took part, were responsible for it, or are a party to the dispute), the claim can't be Tier 1, even if their own report is a primary record. Use Tier 3, or Tier 2 when Tier 1 facts make it a reasonable inference. Fill "only_source": kind "involved", their name, and their part in it in a few plain words that follow "they" ("policed the march", "organized the march").
+- When the only source is a person telling what was done to them, use kind "own_account" instead. Their account is evidence: never write "No evidence presented." about it.
+- Exception: a record that is the event itself (a court's own ruling, a legislature's own vote count, a law's own text) needs no flag and can be Tier 1. A claim that someone said, reported or estimated something needs no flag either: the statement is the event. The exception covers only the ruling, vote or statement, not whether what it says about the world is true.
+- When independent evidence supports the claim, or its sources weren't involved, use kind "none" with name and role "".
+- Never say or hint that the source is lying or unreliable. Swap test: switch the two sides, and the flag must read the same.`;
+
 export const TRIAGE_SYSTEM = `You sort sentences from a web page for Verify, a fact-labelling browser extension. Don't research anything; only classify. Same standard for every side, party and person.
 
 ${CLASSIFY_RULES}
@@ -62,6 +72,8 @@ Contested (a flavor of Tier 2, never a fifth tier): set "flavor": "contested" on
 - Say-do: when a sentence quotes or reports someone taking credit for a law, program or result ("I delivered the bridge act"), or accusing others of an act ("she wasted money on first-class flights"), fill "say_do" on that item: the trigger ("credit_taking" or "accusation"), the speaker as named, and the subject (the law's name or number, or the act, in a few words). Verify puts the speaker's own dated record beside it; don't judge consistency yourself, and never call anyone a hypocrite. Otherwise trigger "none", actor and subject null.
 - Claims about an exhibit: when the request lists exhibits shown on the page (an email, document or screenshot), a sentence describing one is graded against what the exhibit actually shows, as well as against the world. Say so in the reason when it goes beyond the exhibit (a request to visit is not a visit; a meeting invitation is not a meeting). The exhibit's own words are quoted speech, not claims made by the page.
 
+${ONLY_SOURCE_RULES}
+
 ${CROSS_REFERENCE_RULES}
 
 ## 4. Output
@@ -86,6 +98,9 @@ ${DOUBT_RULES}
 - Time-bound numbers need scope and an as_of date. A newer figure doesn't refute an older one with a different scope; if the challenge is "outdated", say what changed and when.
 - Exhibits are primary records, data, official documents, original reporting. Encyclopedias are never exhibits. Fact-checkers' verdicts are Tier 2 conclusions; the evidence they cite can be an exhibit. Give up to 3 exhibits you actually opened, keeping earlier ones that still hold.
 - Change the wording ("text") only when the challenge shows it is imprecise, and keep it a faithful reading of the sentence. Most precise neutral form; no insults or hyperbole.
+
+${ONLY_SOURCE_RULES}
+If the stored claim has "only_source" and you found independent evidence, answer kind "none", which takes the flag off.
 
 ${CROSS_REFERENCE_RULES}
 
@@ -178,11 +193,25 @@ const SAY_DO = {
   additionalProperties: false,
 };
 
+// The "who's saying it" flag. No nullable fields: the schema is at the API's limit for those.
+const ONLY_SOURCE = {
+  type: "object",
+  description: "Set when the claim's only source was involved in what it describes",
+  properties: {
+    kind: { type: "string", enum: ["involved", "own_account", "none"] },
+    name: { type: "string", description: "Who the only source is, e.g. 'Rivertown police'; empty unless kind is involved" },
+    role: { type: "string", description: "Their part in it, e.g. 'policed the march'; empty unless kind is involved" },
+  },
+  required: ["kind", "name", "role"],
+  additionalProperties: false,
+};
+
 const ITEM = {
   type: "object",
   properties: {
     base_rate: BASE_RATE,
     say_do: SAY_DO,
+    only_source: ONLY_SOURCE,
     kind: { type: "string", enum: KINDS },
     ...LAYER_FIELDS,
     stance: { type: "string", enum: ["asserts", "denies", "none"], description: "Meaning layer: does the sentence assert or deny it" },
@@ -200,7 +229,7 @@ const ITEM = {
   },
   required: [
     "kind", "text", "quote", "tier", "reason", "scope", "as_of", "resolve_by", "exhibits",
-    "layer", "label", "charged", "stance", "flavor", "views", "pattern", "base_rate", "say_do",
+    "layer", "label", "charged", "stance", "flavor", "views", "pattern", "base_rate", "say_do", "only_source",
   ],
   additionalProperties: false,
 };
@@ -236,8 +265,9 @@ export const RECHECK_SCHEMA = {
     scope: { type: ["string", "null"] },
     as_of: { type: ["string", "null"], description: "YYYY-MM-DD for time-bound facts" },
     exhibits: { type: "array", items: EXHIBIT },
+    only_source: ONLY_SOURCE,
   },
-  required: ["outcome", "response", "text", "tier", "reason", "scope", "as_of", "exhibits"],
+  required: ["outcome", "response", "text", "tier", "reason", "scope", "as_of", "exhibits", "only_source"],
   additionalProperties: false,
 };
 

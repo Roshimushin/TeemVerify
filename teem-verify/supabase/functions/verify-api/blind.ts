@@ -181,7 +181,7 @@ export async function blindPick(
 
 async function reveal(supabase: SupabaseClient, reviewId: string) {
   const { data: review, error } = await supabase.from("blind_reviews")
-    .select("id, block_id, claim_text, shown_claim, ai_tier, blinded, not_blinded_reason, first_tier, block: blocks(reason, scope, as_of)")
+    .select("id, block_id, claim_text, shown_claim, ai_tier, blinded, not_blinded_reason, first_tier, block: blocks(reason, scope, as_of, context)")
     .eq("id", reviewId).single();
   if (error) throw error;
   const { data: seen, error: seenError } = await supabase.from("sightings")

@@ -50,6 +50,10 @@
     accusation: "Verify shows the dated pair and any stated reason. You judge.",
   };
   const DENIED = "This sentence denies it. The card is the same either way: each side's view is shown with how large it really is.";
+  // The claim's only source was involved in it. The same words for every side, and no hint of doubt.
+  const OWN_ACCOUNT = "This is the person's own account. No other evidence has been made public.";
+  const onlySourceText = (s) => s.kind === "own_account" ? OWN_ACCOUNT
+    : `Only source: ${s.name}. They were involved${s.role ? ` (${s.role})` : ""}. No independent confirmation found.`;
   const UNCHECKED = {
     name: "Not checked yet",
     meaning: "Nobody has looked into this yet, so the missing label says nothing about whether it's true. It's in the research queue.",
@@ -698,6 +702,7 @@
     view.append(head);
     if (noticeView) view.append(noticeView);
     view.append(el("p", "tv-claim", item.text), el("p", "tv-meaning", contested ? CONTESTED_MEANING : tier.meaning));
+    if (item.only_source) view.append(el("p", "tv-notice", onlySourceText(item.only_source)));
     if (item.stance === "denies") view.append(el("p", "tv-notice", DENIED));
     if (item.reason) view.append(el("p", "tv-reason", item.reason));
     if (item.layer === "meaning" || contested) view.append(viewsView(item.views ?? [], contested ? "Each side, and how large it is" : undefined));
@@ -1160,7 +1165,9 @@
     const reasons = { new_evidence: "new evidence", wording_or_scope: "wording or scope", reasoning: "reasoning", outdated: "out of date" };
     const events = [
       ...history.map((h) => {
-        const change = h.old_tier == null ? `Tier ${h.new_tier}`
+        // A flag change is logged with the tier it left alone.
+        const change = h.reason?.startsWith("Flag ") ? h.reason
+          : h.old_tier == null ? `Tier ${h.new_tier}`
           : h.old_tier === h.new_tier ? `Tier ${h.new_tier} confirmed`
           : `Tier ${h.old_tier} → Tier ${h.new_tier}`;
         return [h.created_at, `${change} · ${ACTORS[h.actor] ?? h.actor}`];

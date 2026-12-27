@@ -25,7 +25,8 @@ import {
   TRIAGE_SYSTEM,
 } from "./prompts.ts";
 import { factCheckLeads } from "./factcheck.ts";
-import { reviseBlock } from "./feedback.ts";
+import { reviseBlock, setOnlySource } from "./feedback.ts";
+import { INVOLVED_NOT_TIER_1, independentTier, type OnlySource, tidyOnlySource } from "./onlysource.ts";
 import { type Provenance, submitExhibit } from "./exhibits.ts";
 import { attachSayDo, type SayDo, tidySayDo } from "./saydo.ts";
 import {
@@ -97,6 +98,8 @@ export type Item = {
   base_rate?: BaseRate | null;
   // Taking credit or accusing others: the speaker's matching dated statement-action pairs.
   say_do?: SayDo | null;
+  // The claim's only source was involved in it: the card says who.
+  only_source?: OnlySource | null;
 };
 
 // Claude answers "none" where a layer field doesn't apply; stored items use null.
@@ -115,6 +118,7 @@ function tidyLayers<T extends Partial<Item>>(item: T): T {
     pattern: layer === "intent" ? item.pattern ?? [] : [],
     base_rate: item.base_rate?.applies ? { ...item.base_rate, applies: undefined } : null,
     say_do: tidySayDo(item.say_do),
+    only_source: item.kind === "claim" ? tidyOnlySource(item.only_source) : null,
   };
 }
 
@@ -126,6 +130,7 @@ function layerColumns(item: Item) {
   if (item.base_rate) context = { ...context, base_rate: item.base_rate };
   // The trigger only; pairs are looked up fresh each time, so new records show up.
   if (item.say_do) context = { ...context, say_do: { ...item.say_do, pairs: undefined } };
+  if (item.only_source) context = { ...context, only_source: item.only_source };
   return { layer: item.layer ?? null, label: item.label ?? null, charged: item.charged ?? null, context };
 }
 
@@ -608,10 +613,12 @@ async function layersOf(supabase: SupabaseClient, ids: string[]) {
   if (!ids.length) return found;
   const { data } = await supabase.from("blocks").select("id, layer, label, charged, context, flavor").in("id", ids);
   for (const row of data ?? []) {
-    if (!row.layer && !row.charged && !row.flavor && !row.context?.base_rate && !row.context?.say_do) continue;
+    if (!row.layer && !row.charged && !row.flavor && !row.context?.base_rate && !row.context?.say_do &&
+      !row.context?.only_source) continue;
     found.set(row.id, {
       layer: row.layer, label: row.label, charged: row.charged, flavor: row.flavor,
       base_rate: row.context?.base_rate ?? null, say_do: row.context?.say_do ?? null,
+      only_source: row.context?.only_source ?? null,
       views: row.context?.views ?? [], pattern: row.context?.pattern ?? [],
     });
   }
@@ -721,6 +728,8 @@ async function saveResearched(
     }
     const bare = items.find((i) => i.kind === "claim" && i.tier === 1 && !hasSource(noEncyclopedias(i.exhibits)));
     if (bare) throw new Error(`${NEEDS_SOURCE}. Missing for: "${bare.text}"`);
+    const involved = items.find((i) => i.kind === "claim" && i.tier === 1 && tidyOnlySource(i.only_source));
+    if (involved) throw new Error(`${INVOLVED_NOT_TIER_1}: "${involved.text}"`);
   }
   const saved: Item[] = [];
   const newBlocks: string[] = [];
@@ -746,12 +755,18 @@ async function saveResearched(
     }
 
     const foundTier = item.tier as number;
-    const { tier, reason } = sourcedTier(foundTier, item.reason, item.exhibits);
+    const sourced = sourcedTier(foundTier, item.reason, item.exhibits);
+    const { tier, reason } = independentTier(sourced.tier, sourced.reason, item.only_source ?? null);
     // Already in the library? Then this is one more source and sighting for the stored claim, and
     // its tier stands: a different finding goes to Becket for review.
     const embedding = await embed(item.text);
     const { same, opposites } = await findStored(supabase, { text: item.text, embedding, layer: item.layer });
     if (same) {
+      // A new source that wasn't involved takes the stored claim's flag off. Its tier still stands.
+      const known = new Set((await exhibitsFor(supabase, same.id)).map((e) => e.url));
+      if (!item.only_source && item.exhibits.some((e) => !known.has(e.url)) && [1, 2].includes(foundTier)) {
+        await setOnlySource(supabase, same.id, null, actor);
+      }
       await addExhibits(supabase, same.id, item.exhibits);
       if (url) await supabase.from("sightings").insert({ block_id: same.id, page_url: url, quoted_text: sentence });
       if (same.tier !== tier && same.tier !== foundTier) {
