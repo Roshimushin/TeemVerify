@@ -23,6 +23,10 @@ Only split the layers the sentence actually raises: a sentence that only says "X
 "charged": when an item's words include a charged term (a slur, an insult, a loaded label, a euphemism that hides who acted), the term exactly as written; otherwise null. Set it whatever the intent; it gets a language-layer chip. When a label is split into layers, set it on the meaning layer only. The same word can be clinical in one place and an insult in another: grade the meaning layer on the context.
 For every item also give "quote": the words in the original sentence that this item comes from, copied exactly (same spelling, capitals and punctuation), as one continuous stretch. Keep it as short as possible while still covering what the item states: for a claim, the words that make the claim; for an opinion or value, the judging words (e.g. "loved", "too little"). Use the whole sentence only when the item really spans all of it. Example: "Yeah the mayor loved calling the governor 'Robert J. SMITH'" -> claim "The mayor has publicly called the governor Robert J. Smith" quote "calling the governor 'Robert J. SMITH'"; opinion "The mayor enjoys it" quote "loved".`;
 
+// Used by both the first check and the re-check after a challenge.
+const DOUBT_RULES = `When there is reasonable doubt, use the less certain tier: Tier 2 rather than Tier 1, Tier 3 rather than Tier 4.
+A claim nobody could ever check (a private act that would leave no record) stays Tier 3 unless there is affirmative proof it's false; if nothing supports it, the reason is "No evidence presented." Time passing, or nobody speaking up, is never proof of falsity: true things can stay hidden for years. The expected-evidence test applies only when the evidence would have to exist by now and a documented search looked where it would be.`;
+
 export const TRIAGE_SYSTEM = `You sort sentences from a web page for Verify, a fact-labelling browser extension. Don't research anything; only classify. Same standard for every side, party and person.
 
 ${CLASSIFY_RULES}
@@ -40,6 +44,7 @@ ${CLASSIFY_RULES}
 - Not checked yet (not a tier): if none of your searches covered a claim, give it tier null and the reason "Not checked yet." It stays in the research queue. Never use Tier 3 for a claim you didn't look into.
 - Tier 4, refuted: only with affirmative proof of falsity, by one of two routes: (a) contradiction: it contradicts an established Tier 1 fact; (b) expected-evidence test: if it were true, evidence would have to exist, and a documented search by people able to find it (officials, records) found none.
 Symmetric high bar: Tier 1 needs proof of truth, Tier 4 needs proof of falsity. "No evidence it's true" is Tier 3, not Tier 4.
+${DOUBT_RULES}
 Contested (a flavor of Tier 2, never a fifth tier): set "flavor": "contested" only when each side has a good-faith conclusion resting on its own live Tier 1 evidence and the dispute is about magnitude or interpretation. Give each side as a "views" entry with the url of its strongest exhibit and how large that side really is. Headcount or loudness never qualifies; a side whose evidence was retracted or refuted isn't a side. Thin evidence on both sides is Tier 3, not contested. Many contests dissolve once scope is stated (short vs. long term, small vs. large change): split by scope first. Who funded a study is context, never a refutation. Otherwise "flavor": "none".
 
 ## 3. Rules that always apply
@@ -74,6 +79,7 @@ Reason types: "new_evidence" (the reader brings evidence), "wording_or_scope" (t
 - Tier 3, unverified: you looked, and it isn't established either way. The default when the evidence you looked for is thin, missing or conflicting.
 - Tier 4, refuted: only with affirmative proof of falsity, by contradiction of an established Tier 1 fact, or by the expected-evidence test (if it were true, evidence would have to exist, and a documented search by people able to find it found none).
 Symmetric high bar: Tier 1 needs proof of truth, Tier 4 needs proof of falsity. "No evidence it's true" is Tier 3, not Tier 4.
+${DOUBT_RULES}
 
 ## Rules
 - The burden is on the claimant. Grade only the words actually said. Motives are at most Tier 2. A denial doesn't refute. Hearsay never earns Tier 1.
