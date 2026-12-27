@@ -67,6 +67,12 @@
     </div>
 
     <div class="thread">
+      <h2>Only source was involved (the same flag for either side)</h2>
+      <p>29 officers were hurt at the Rivertown march. Police injured 40 marchers.</p>
+      <div class="comment"><b>reply · a person's own account</b>A former player says her coach threatened her after practice.</div>
+    </div>
+
+    <div class="thread">
       <h2>Say-do: a statement beside the speaker's own record</h2>
       <p>Senator Alvarez told voters she delivered the Northvale Bridge Act for local families.</p>
       <div class="comment"><b>reply · accusing others</b>Councillor Reed says the mayor wasted public money on first-class flights.</div>
@@ -189,7 +195,7 @@
       } },
     };
 
-    const SAMPLE_TIERS = { a: 1, b: 4, c: 2, d: 1, e: 1, f: 3, g: 4, h: 3, i: 3, j: 1, k: 2, l: 1, m: 1, n: 2, o: 2, q: 1, r: 3, s: 1, t: 3 };
+    const SAMPLE_TIERS = { a: 1, b: 4, c: 2, d: 1, e: 1, f: 3, g: 4, h: 3, i: 3, j: 1, k: 2, l: 1, m: 1, n: 2, o: 2, q: 1, r: 3, s: 1, t: 3, u: 3, v: 3, w: 3 };
     const ORIGINAL_TIERS = { ...SAMPLE_TIERS };
     const claim = (id, text, tier, reason, exhibits = [], extra = {}) =>
       ({ kind: "claim", text, tier, reason, scope: null, as_of: null, resolve_by: null, exhibits, block_id: id, ...extra });
@@ -299,6 +305,21 @@
           { flavor: "contested", views: [
             { position: "Whole-milk drinkers had 9% fewer heart events over 12 years.", held_by: "The 2026 Northvale cohort study (one study, 40,000 adults)", size: "1 large study, not yet replicated", url: "https://example.org/journals/whole-milk-2026" },
             { position: "Saturated dairy fat slightly raises LDL cholesterol; no heart benefit over skim.", held_by: "A 2024 review of 31 trials", size: "31 trials, pooled", url: "https://example.org/journals/dairy-fat-review-2024" } ] }) ] },
+      { sentence: "29 officers were hurt at the Rivertown march.", items: [
+        claim("u", "29 police officers were injured at the Rivertown march.", 3,
+          "Every news report found repeats one police statement.",
+          [exhibit("https://example.org/rivertown/police-statement", "primary", "Police statement, paragraph 2")],
+          { only_source: { kind: "involved", name: "Rivertown police", role: "policed the march" } }) ] },
+      { sentence: "Police injured 40 marchers.", items: [
+        claim("v", "Police injured 40 people at the Rivertown march.", 3,
+          "Every news report found repeats one statement from the organizers.",
+          [exhibit("https://example.org/rivertown/organizers-statement", "primary", "Organizers' statement, paragraph 3")],
+          { only_source: { kind: "involved", name: "the march organizers", role: "organized the march" } }) ] },
+      { sentence: "A former player says her coach threatened her after practice.", items: [
+        claim("w", "A Rivertown coach threatened a player after practice.", 3,
+          "She described it in an interview. The team has not released any records.",
+          [exhibit("https://example.org/rivertown/interview", "secondary", "Interview")],
+          { only_source: { kind: "own_account", name: "", role: "" } }) ] },
       { sentence: "Senator Alvarez told voters she delivered the Northvale Bridge Act for local families.", items: [
         claim("s", "Senator Alvarez told voters she delivered the Northvale Bridge Act.", 1,
           "Video of her October 12 town hall shows the statement.",

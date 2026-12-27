@@ -126,6 +126,12 @@ function showFinal({ review, seen, exhibits }) {
     el("p", "", `Yours: ${review.first_tier ? TIERS[review.first_tier][0] : "none yet"}`),
     el("p", "", `The AI's: ${TIERS[review.ai_tier][0]}`));
   if (review.block.reason) panel.append(el("h2", "", "The AI's reason"), el("p", "", review.block.reason));
+  const only = review.block.context?.only_source;
+  if (only) {
+    panel.append(el("p", "muted", only.kind === "own_account"
+      ? "This is the person's own account. No other evidence has been made public."
+      : `Only source: ${only.name}. They were involved${only.role ? ` (${only.role})` : ""}. No independent confirmation found.`));
+  }
   if (review.block.scope) panel.append(el("p", "muted", `Scope: ${review.block.scope}`));
 
   panel.append(el("h2", "", "Seen on"));

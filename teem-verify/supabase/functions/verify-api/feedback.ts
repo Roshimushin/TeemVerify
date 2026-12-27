@@ -13,6 +13,7 @@ import { ask, compare, enqueue, exhibitsFor, hash, type Item, noEncyclopedias, r
 import { sendToBlindReview } from "./blind.ts";
 import { factCheckLeads } from "./factcheck.ts";
 import { EMBEDDING_MODEL, exhibitId, hasSource, NEEDS_SOURCE } from "./library.ts";
+import { flagChange, INVOLVED_NOT_TIER_1, type OnlySource, tidyOnlySource, withOnlySource } from "./onlysource.ts";
 import { RECHECK_SCHEMA, RECHECK_SYSTEM } from "./prompts.ts";
 
 type Embed = (text: string) => Promise<string>;
@@ -55,7 +56,7 @@ export async function challengeBlock(
   // A copy of the claim before the re-check, so nothing it replaces is lost.
   const previous = {
     text: block.claim_text, tier: block.tier, status: block.status, reason: block.reason,
-    scope: block.scope, as_of: block.as_of, exhibits,
+    scope: block.scope, as_of: block.as_of, exhibits, only_source: block.context?.only_source ?? null,
   };
   const { data: challenge, error } = await supabase.from("challenges")
     .insert({ block_id, reason_type, note, link, old_tier: block.tier, previous })
@@ -82,7 +83,7 @@ export async function challengeBlock(
           today: today(),
           stored_claim: {
             text: block.claim_text, tier: block.tier, reason: block.reason,
-            scope: block.scope, as_of: block.as_of, exhibits,
+            scope: block.scope, as_of: block.as_of, exhibits, only_source: block.context?.only_source ?? null,
           },
           seen_in_sentence: sighting?.quoted_text ?? null,
           challenge: { reason_type, note: note ?? null, link: link ?? null },
@@ -96,13 +97,17 @@ export async function challengeBlock(
     const found = noEncyclopedias(out.exhibits);
     // The stored label stands: the re-check didn't show what Tier 1 needs.
     if (out.tier === 1 && !hasSource(found)) throw new Error(NEEDS_SOURCE);
+    const onlySource = tidyOnlySource(out.only_source);
+    if (out.tier === 1 && onlySource) throw new Error(INVOLVED_NOT_TIER_1);
+    const changedFlag = flagChange(block.context?.only_source ?? null, onlySource);
 
     const changedTier = out.tier !== block.tier;
     const changedText = out.text.trim() !== block.claim_text;
-    const changed = changedTier || changedText || out.scope !== block.scope || out.as_of !== block.as_of;
+    const changed = changedTier || changedText || changedFlag !== null || out.scope !== block.scope || out.as_of !== block.as_of;
     const why = `Re-checked after a challenge (${reason_type.replaceAll("_", " ")}): ${out.response}`;
 
     const update: Record<string, unknown> = { tier: out.tier, reason: out.reason, scope: out.scope, as_of: out.as_of };
+    update.context = withOnlySource(block.context, onlySource);
     // Any change is a fresh AI draft again; an unchanged label keeps Becket's review.
     if (changed) update.status = "ai_draft";
     if (changedText) {
@@ -116,6 +121,7 @@ export async function challengeBlock(
     if (updateError) throw updateError;
     await unlinkExhibits(supabase, block_id, drop);
     if (changedTier) await logTier(supabase, block_id, block.tier, out.tier, why, "model");
+    if (changedFlag) await logTier(supabase, block_id, out.tier, out.tier, changedFlag, "model");
 
     await supabase.from("challenges").update({
       status: "resolved",
@@ -127,7 +133,7 @@ export async function challengeBlock(
 
     const patch = {
       text: out.text.trim(), tier: out.tier, reason: out.reason, scope: out.scope, as_of: out.as_of,
-      exhibits: await exhibitsFor(supabase, block_id),
+      exhibits: await exhibitsFor(supabase, block_id), only_source: onlySource,
     };
     await patchMemory(supabase, block_id, patch);
     return { rechecked: true, outcome: out.outcome, response: out.response, patch, status: changed ? "ai_draft" : block.status };
@@ -155,9 +161,12 @@ export async function reviseBlock(
   const tier = item.tier && item.tier >= 1 && item.tier <= 4 ? item.tier : 3;
   const exhibits = noEncyclopedias(item.exhibits);
   if (tier === 1 && !hasSource(exhibits)) throw new Error(NEEDS_SOURCE);
+  const onlySource = tidyOnlySource(item.only_source);
+  if (tier === 1 && onlySource) throw new Error(INVOLVED_NOT_TIER_1);
   const text = item.text.trim();
   const update: Record<string, unknown> = {
     tier, reason: item.reason, scope: item.scope, as_of: item.as_of, status: "ai_draft",
+    context: withOnlySource(block.context, onlySource),
   };
   if (text !== block.claim_text) {
     update.claim_text = text;
@@ -170,13 +179,27 @@ export async function reviseBlock(
   if (error) throw error;
   await unlinkExhibits(supabase, blockId, drop);
   if (tier !== block.tier) await logTier(supabase, blockId, block.tier, tier, item.reason, actor);
+  const changedFlag = flagChange(block.context?.only_source ?? null, onlySource);
+  if (changedFlag) await logTier(supabase, blockId, tier, tier, changedFlag, actor);
 
   const patch = {
     text, tier, reason: item.reason, scope: item.scope, as_of: item.as_of,
-    exhibits: await exhibitsFor(supabase, blockId),
+    exhibits: await exhibitsFor(supabase, blockId), only_source: onlySource,
   };
   await patchMemory(supabase, blockId, patch);
   return { ...item, ...patch, block_id: blockId };
+}
+
+// Sets or takes off a stored claim's "who's saying it" flag, and keeps the change in its history.
+export async function setOnlySource(supabase: SupabaseClient, blockId: string, source: OnlySource | null, actor: string) {
+  const block = await loadBlock(supabase, blockId);
+  const change = flagChange(block.context?.only_source ?? null, source);
+  if (!change) return;
+  const { error } = await supabase.from("blocks")
+    .update({ context: withOnlySource(block.context, source) }).eq("id", blockId);
+  if (error) throw error;
+  await logTier(supabase, blockId, block.tier, block.tier, change, actor);
+  await patchMemory(supabase, blockId, { only_source: source });
 }
 
 // ---------- reword ----------
@@ -239,7 +262,7 @@ export async function prioritize(supabase: SupabaseClient, { sentence, url }: { 
 async function loadBlock(supabase: SupabaseClient, blockId: string) {
   if (!blockId) throw new Error("needs block_id");
   const { data, error } = await supabase.from("blocks")
-    .select("id, claim_text, tier, status, scope, as_of, reason")
+    .select("id, claim_text, tier, status, scope, as_of, reason, context")
     .eq("id", blockId).single();
   if (error) throw error;
   return data;

@@ -508,6 +508,54 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
     assertEquals(await now(), [1, "https://h.gov/back"]);
   });
 
+  await t.step("a claim whose only source was involved is flagged, never Tier 1, until independent evidence turns up", async () => {
+    // deno-lint-ignore no-explicit-any
+    const d = db as any;
+    const police = { kind: "involved", name: "Rivertown police.", role: "policed the march" };
+    const flag = { kind: "involved", name: "Rivertown police", role: "policed the march" };
+    const none = { kind: "none", name: "", role: "" };
+    const text = "At Rivertown 29 officers were hurt.";
+    const stored = async (id: string) => (await must(db.from("blocks").select("tier, context").eq("id", id)))[0];
+    const log = async (id: string) => (await must(db.from("tier_history").select("reason").eq("block_id", id).like("reason", "Flag%").order("created_at"))).map((h) => h.reason);
+
+    // A live check that says Tier 1 anyway is saved as Tier 3, with the flag.
+    recheck = { results: [{ index: 0, items: [item(text, 1, "https://police.gov/1", { only_source: police })] }] };
+    const { results } = await checkSentences(d, embed, { url: "https://p.com", sentences: [text], daily_cap_usd: 5 }).finally(() => recheck = null);
+    const saved = results[0].items[0];
+    assertEquals([saved.tier, saved.reason, saved.only_source], [3, "Not independently confirmed. r", flag]);
+    const id = saved.block_id!;
+    assertEquals(await stored(id), { tier: 3, context: { only_source: flag } });
+
+    // A research session is told to fix it instead.
+    await must(db.from("sentence_memory").insert({ sentence_hash: "only", sentence_text: "only", kind: "claim", outcome: [] }).select());
+    const [q] = await must(db.from("claim_queue").insert({ sentence_hash: "only", sentence_text: "only", page_url: "https://p.com" }).select("id"));
+    // deno-lint-ignore no-explicit-any
+    const refused = await submitResults(d, embed, { results: [{ queue_id: q.id, items: [item("Rivertown police hurt 40 marchers.", 1, "https://m.org", { only_source: police })] as any }] });
+    assertEquals([refused.saved[0].ok, refused.saved[0].error?.includes("can't be Tier 1")], [false, true]);
+
+    // The same source again leaves the flag on. A new one that wasn't involved takes it off.
+    await research(item(text, 3, "https://police.gov/1", { only_source: none }));
+    assertEquals((await stored(id)).context, { only_source: flag });
+    const seen = await research(item(text, 1, "https://hospital.org/1", { only_source: none }));
+    assertEquals([seen.tier, seen.only_source ?? null], [3, null]);
+    assertEquals(await stored(id), { tier: 3, context: null });
+    assertEquals(await log(id), ["Flag removed: independent evidence found (only source was Rivertown police)"]);
+
+    // A challenge can put it on, but not on a Tier 1, and can take it off while raising the tier.
+    const challenge = (tier: number, only_source: unknown) => {
+      recheck = { outcome: "upheld", response: "r", text, tier, reason: "r", scope: null, as_of: null, only_source,
+        exhibits: [{ url: "https://hospital.org/1", location: "p. 1", source_type: "primary" }] };
+      return challengeBlock(d, embed, { block_id: id, reason_type: "reasoning", note: "n", daily_cap_usd: 5 }).finally(() => recheck = null);
+    };
+    await assertRejects(() => challenge(1, police), Error, "can't be Tier 1");
+    assertEquals(await stored(id), { tier: 3, context: null });
+    await challenge(3, { kind: "own_account", name: "", role: "" });
+    assertEquals((await stored(id)).context, { only_source: { kind: "own_account", name: "", role: "" } });
+    await challenge(1, none);
+    assertEquals(await stored(id), { tier: 1, context: null });
+    assertEquals((await log(id)).length, 3);
+  });
+
   await t.step("the database refuses it even if the server's own check is skipped", async () => {
     const { error } = await db.rpc("save_block", { new_block: { claim_text: "Skipped check.", tier: 1 }, sources: [] });
     assertEquals(error?.message.startsWith("tier 1 needs a source"), true);
