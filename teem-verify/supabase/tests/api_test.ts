@@ -685,3 +685,21 @@ Deno.test("ping answers only with the token, and uses no database or Claude", as
   assertEquals(await ping({ "x-teemverify-token": "wrong" }), [401, { error: "Not allowed" }]);
   assertEquals(calls, before);
 });
+
+Deno.test("the check's schema goes out without text-or-null fields, and empty answers come back as null", async () => {
+  const { CHECK_SCHEMA } = await import("../functions/verify-api/prompts.ts");
+  const { restoreNulls, withoutNullText } = await import("../functions/verify-api/schema.ts");
+  const mixed = (schema: unknown) => JSON.stringify(schema).match(/"type":\[/g)?.length ?? 0;
+  // Claude's API refused the full schema as too large on Dec 27, 2026. Only the two numbers stay mixed.
+  assertEquals(mixed(withoutNullText(CHECK_SCHEMA)), 2);
+  const item = {
+    text: "", tier: null, scope: "", as_of: "2026-12-27", resolve_by: "null",
+    base_rate: { applies: false, examples_shown: null, rate: "" }, views: [{ position: "For", url: "" }],
+  };
+  assertEquals(restoreNulls(CHECK_SCHEMA, { results: [{ index: 0, items: [item] }] }), {
+    results: [{ index: 0, items: [{
+      text: "", tier: null, scope: null, as_of: "2026-12-27", resolve_by: null,
+      base_rate: { applies: false, examples_shown: null, rate: null }, views: [{ position: "For", url: null }],
+    }] }],
+  });
+});
