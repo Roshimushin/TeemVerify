@@ -67,7 +67,7 @@ def quoted(value):
 
 
 def draw(folder, source="draw_link_checks"):
-    pairs = sql(f"select * from {source}()")
+    pairs = sql(f"select * from {source}()", write=True)  # Reads only, but the read-only login can't call it.
     if not pairs:
         sys.exit("There are no links to draw.")
     for p in pairs:
