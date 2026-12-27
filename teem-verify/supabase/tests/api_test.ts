@@ -5,7 +5,7 @@ import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 let calls = 0;
-// Set to make the stand-in answer a challenge re-check.
+// Set to make the stand-in answer a challenge re-check, or a live check.
 let recheck: Record<string, unknown> | null = null;
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ").filter((w) => w && w !== "not" && w !== "the").sort().join(" ");
 Deno.serve({ port: 3998, onListen: () => {} }, async (req) => {
@@ -42,7 +42,7 @@ Deno.serve({ port: 3998, onListen: () => {} }, async (req) => {
   });
 });
 
-const { submitResults, linkBlocks } = await import("../functions/verify-api/check.ts");
+const { checkSentences, submitResults, linkBlocks } = await import("../functions/verify-api/check.ts");
 const { queueAdd } = await import("../functions/verify-api/batch.ts");
 const { auditAnswer, auditCandidates, auditChain, auditDraw, auditPool, auditRelevance, auditReport } = await import("../functions/verify-api/audit.ts");
 const { challengeBlock, confirmBlock } = await import("../functions/verify-api/feedback.ts");
@@ -399,6 +399,33 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
       assertEquals(JSON.stringify(saved[0]).includes("needs at least one source"), true);
     }
     assertEquals((await like("Fairmont%")).length, 0);
+  });
+
+  await t.step("a claim nobody looked into gets no tier and stays queued", async () => {
+    // deno-lint-ignore no-explicit-any
+    const d = db as any;
+    const sentence = "Glenmoor has a tram and a canal.";
+    const check = async (canalTier: number | null) => {
+      recheck = { results: [{ index: 0, items: [
+        item("Glenmoor runs a tram.", 3, "https://g.gov/1"), { ...item("Glenmoor dug a canal.", 3, "https://g.gov/2"), tier: canalTier },
+      ] }] };
+      const { results } = await checkSentences(d, embed, { url: "https://p.com", sentences: [sentence], daily_cap_usd: 5 }).finally(() => recheck = null);
+      const [memory] = await must(db.from("sentence_memory").select("sentence_hash, pending").eq("sentence_text", sentence));
+      const queue = await must(db.from("claim_queue").select("id, status").eq("sentence_hash", memory.sentence_hash));
+      return { result: results[0], pending: memory.pending, queue };
+    };
+    const first = await check(null);
+    assertEquals(first.result.status, "queued");
+    assertEquals(first.result.items.map((i) => i.tier), [3, null]);
+    assertEquals([first.pending, first.queue.map((q) => q.status)], [true, ["queued"]]);
+    assertEquals((await like("Glenmoor%")).map((b) => b.claim_text), ["Glenmoor runs a tram."]);
+
+    // A research session can't submit one either.
+    const { saved } = await submitResults(d, embed, { results: [{ queue_id: first.queue[0].id, items: [
+      { ...item("Glenmoor dug a canal.", 3, "https://g.gov/2"), tier: null },
+      // deno-lint-ignore no-explicit-any
+    ] as any }] });
+    assertEquals([saved[0].ok, saved[0].error?.includes("needs a tier")], [false, true]);
   });
 
   await t.step("a live check with no source becomes Tier 3 and says why", () => {

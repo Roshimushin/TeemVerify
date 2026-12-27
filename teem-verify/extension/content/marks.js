@@ -14,7 +14,7 @@
   const TIERS = {
     1: { name: "Tier 1 · Verified", meaning: "Established beyond reasonable doubt by the evidence below." },
     2: { name: "Tier 2 · Good-faith conclusion", meaning: "A reasonable conclusion built on verified facts. The evidence may be mixed." },
-    3: { name: "Tier 3 · Unverified", meaning: "Not established either way. Unverified isn't the same as false." },
+    3: { name: "Tier 3 · Unverified", meaning: "Someone looked, and the evidence doesn't settle it either way. Unverified isn't the same as false." },
     4: { name: "Tier 4 · Refuted", meaning: "There is affirmative evidence that this is false." },
   };
   const NON_FACTS = {
@@ -44,7 +44,7 @@
   const DENIED = "This sentence denies it. The card is the same either way: each side's view is shown with how large it really is.";
   const UNCHECKED = {
     name: "Not checked yet",
-    meaning: "This is a checkable claim, but it hasn't been researched yet. It's in the research queue.",
+    meaning: "Nobody has looked into this yet, so the missing label says nothing about whether it's true. It's in the research queue.",
   };
   const SOURCE_TYPES = {
     primary: "Primary source",
@@ -67,7 +67,7 @@
     verified: { name: "Verified", meaning: "Found in the original source, and it matches." },
     altered: { name: "Altered or misattributed", meaning: "The original differs in a way that changes its meaning, or it's credited to the wrong person, date or source." },
     not_found: { name: "Not found", meaning: "The original couldn't be found or opened. That isn't proof it's fake." },
-    unchecked: { name: "Can't check yet", meaning: "Not checked yet. It can be checked now, or researched later for free." },
+    unchecked: { name: "Not checked yet", meaning: "Nobody has looked for the original yet. It can be checked now, or researched later for free." },
   };
   const ANSWERS = { yes: "Yes", no: "No", unknown: "Not established" };
   const QUOTED_SPEECH = "Its contents are quoted speech: Verify checks whether it's real, not whether what it says is true. " +
@@ -390,7 +390,8 @@
     const worst = categories.includes("tier4") ? "t4"
       : categories.includes("tier1") ? "t1"
       : categories.includes("tier2") ? "t2"
-      : categories.some((c) => c === "tier3" || c === "unchecked") ? "t3" : "nonfact";
+      : categories.includes("tier3") ? "t3"
+      : categories.includes("unchecked") ? "unchecked" : "nonfact";
     const count = results.reduce((n, r) => n + r.items.filter((i) => i.kind !== "not_a_claim").length, 0);
     if (!count) return;
     const badge = el("button", "tv-image-badge");
@@ -480,8 +481,8 @@
       ["t1", "Text", "Tier 1 · verified"],
       ["t4", "Text", "Tier 4 · refuted"],
       ["t2", "Text", "Tier 2 · good-faith conclusion (X-ray)"],
-      ["t3", "Text", "Tier 3 · unverified (X-ray)"],
-      ["unchecked", "Text", "Not checked yet (X-ray)"],
+      ["t3", "Text", "Tier 3 · unverified: looked, couldn't settle it (X-ray)"],
+      ["unchecked", "Text", "Not checked yet: nobody has looked (X-ray)"],
     ];
     for (const [cls, sample, meaning] of rows) {
       const row = el("div", "tv-legend-row");

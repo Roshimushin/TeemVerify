@@ -12,7 +12,7 @@ const LABELS = {
   forecast: "Forecast ⏱",
   intent: "Intent",
   not_a_claim: "Not a claim",
-  queued: "Queued",
+  queued: "Not checked yet",
 };
 
 const SOURCES = {

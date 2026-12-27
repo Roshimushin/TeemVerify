@@ -17,13 +17,14 @@
   --tv-tier1-line: rgba(47, 111, 222, 0.55);
   /* Tier 2 · good-faith conclusion: subtle dotted underline (X-ray only). */
   --tv-tier2: #6b7a99;
-  /* Tier 3 · unverified: grey (X-ray only). */
+  /* Tier 3 · unverified: grey underline, the page's own text color (X-ray only). */
   --tv-tier3: #8a8f98;
   /* Tier 4 · refuted: loud red highlight. */
   --tv-tier4: #c62828;
   --tv-tier4-bg: rgba(229, 57, 53, 0.2);
-  /* Not checked yet: a claim waiting in the research queue (X-ray only). */
+  /* Not checked yet: grayed-out text, dashed underline. Nobody has looked (X-ray only). */
   --tv-unchecked: #b8bcc4;
+  --tv-unchecked-text: #747a85;
   /* The tapped part's words light up briefly when its card opens. */
   --tv-flash-bg: rgba(255, 213, 79, 0.5);
   /* Hovering a chip lightly highlights the words it labels. */
@@ -54,6 +55,7 @@
   --tv-tier4: #ff6b66;
   --tv-tier4-bg: rgba(255, 92, 87, 0.28);
   --tv-unchecked: #7d838d;
+  --tv-unchecked-text: #8e949e;
   --tv-flash-bg: rgba(255, 213, 79, 0.32);
   --tv-chip-words-bg: rgba(159, 176, 208, 0.22);
   --tv-chip-bg: #2a2e36;
@@ -97,13 +99,13 @@
 }
 
 ::highlight(tv-tier3) {
-  color: var(--tv-tier3);
   text-decoration-line: underline;
   text-decoration-color: var(--tv-tier3);
   text-decoration-thickness: 1px;
 }
 
 ::highlight(tv-unchecked) {
+  color: var(--tv-unchecked-text);
   text-decoration-line: underline;
   text-decoration-style: dashed;
   text-decoration-color: var(--tv-unchecked);
@@ -132,13 +134,13 @@
 }
 
 ::highlight(tv-hover-tier3) {
-  color: var(--tv-tier3);
   text-decoration-line: underline;
   text-decoration-color: var(--tv-tier3);
   text-decoration-thickness: 3px;
 }
 
 ::highlight(tv-hover-unchecked) {
+  color: var(--tv-unchecked-text);
   text-decoration-line: underline;
   text-decoration-style: dashed;
   text-decoration-color: var(--tv-unchecked);
@@ -310,9 +312,9 @@ html.tv-xray .tv-chip {
 
 .tv-swatch.t1 { text-decoration: underline 2px var(--tv-tier1-line); }
 .tv-swatch.t2 { text-decoration: underline dotted 2px var(--tv-tier2); }
-.tv-swatch.t3 { color: var(--tv-tier3); text-decoration: underline 1px var(--tv-tier3); }
+.tv-swatch.t3 { text-decoration: underline 1px var(--tv-tier3); }
 .tv-swatch.t4 { background: var(--tv-tier4-bg); text-decoration: underline 2px var(--tv-tier4); }
-.tv-swatch.unchecked { text-decoration: underline dashed 1px var(--tv-unchecked); }
+.tv-swatch.unchecked { color: var(--tv-unchecked-text); text-decoration: underline dashed 1px var(--tv-unchecked); }
 
 .tv-legend-note {
   margin: 10px 0 0;
@@ -339,8 +341,8 @@ html.tv-xray .tv-chip {
 
 .tv-image-badge .tv-dot.t4 { background: var(--tv-tier4); }
 .tv-image-badge .tv-dot.t2 { background: var(--tv-tier2); }
+.tv-image-badge .tv-dot.unchecked { background: none; border: 1px dashed var(--tv-tier3); }
 .tv-image-badge .tv-dot.t3,
-.tv-image-badge .tv-dot.unchecked,
 .tv-image-badge .tv-dot.nonfact { background: var(--tv-tier3); }
 
 /* Claim card: skimmable first, tap for depth, never more than one screen */

@@ -4,8 +4,10 @@ Part of [TeemPlay](../README.md). A personal prototype: a Chrome extension that 
 
 - **Tier 1:** verified
 - **Tier 2:** good-faith conclusion
-- **Tier 3:** unverified
+- **Tier 3:** unverified (someone looked, and the evidence doesn't settle it)
 - **Tier 4:** refuted
+
+A claim nobody has looked into yet has no tier. It shows grayed out as "Not checked yet".
 
 Every check and every piece of reviewer feedback is saved to a block store (Supabase Postgres with pgvector), which is meant to grow into the real fact library.
 

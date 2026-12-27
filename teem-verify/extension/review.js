@@ -4,7 +4,7 @@
 const TIERS = {
   1: ["Tier 1 · Verified", "Established beyond reasonable doubt."],
   2: ["Tier 2 · Good-faith conclusion", "Reasonable, built on verified facts, but not settled."],
-  3: ["Tier 3 · Unverified", "Not established either way."],
+  3: ["Tier 3 · Unverified", "The evidence doesn't settle it either way."],
   4: ["Tier 4 · Refuted", "There is affirmative evidence that it's false."],
 };
 const SOURCE_TYPES = {

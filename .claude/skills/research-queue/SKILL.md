@@ -64,7 +64,9 @@ spend Anthropic API money. Never call the `check` action from here; that one cos
    Someone taking credit for a law or accusing others gets `say_do` (trigger, speaker, subject);
    the server adds their dated record from `say_do_pairs`. To add a record (a vote, an expense),
    use `teem-verify/scripts/saydo.ps1 -File pairs.json`; never use character labels like "hypocrite".
-   Claims you can't settle are Tier 3, with a reason that says what was and wasn't found.
+   Claims you looked into and can't settle are Tier 3, with a reason that says what was and wasn't
+   found. Never use Tier 3 for a claim you didn't look into: don't submit that entry, so it stays
+   queued as "Not checked yet".
    If a sentence can't be researched at all (e.g. it needs context the sentence lacks), you may
    still grade it Tier 3 with "No evidence presented" and say what's missing.
 4. Write the findings to a JSON file in the scratchpad directory, shaped as:
