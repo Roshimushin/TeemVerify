@@ -31,6 +31,7 @@ import { attachSayDo, type SayDo, tidySayDo } from "./saydo.ts";
 import {
   addExhibits, EMBEDDING_MODEL, findStored, hasSource, NEEDS_SOURCE, queueTierReview, saveBlock, sourcedTier, topMatches,
 } from "./library.ts";
+import { votesFor, voteRecords } from "./votes.ts";
 import { LINK_RELATIONS, linkNewBlocks, recordLinks, relatedFacts } from "./links.ts";
 
 // Claude Haiku 5.5 does every paid step (Becket's choice, Oct 28, 2026).
@@ -342,6 +343,14 @@ export async function queueNext(
       if (found) entry.exhibit = { transcribed_text: found.text, description: found.description, ...found.exhibit };
     }
   }
+  // A claim about a member's vote comes with the official record of it (votes.ts).
+  const entries = data as unknown as Record<string, unknown>[];
+  try {
+    const votes = await votesFor(supabase, entries.map((entry) => String(entry.sentence_text)));
+    entries.forEach((entry, i) => { if (votes[i].length) entry.roll_call_votes = votes[i]; });
+  } catch (err) {
+    console.error("Roll call lookup failed", err);
+  }
   const { count } = await supabase.from("claim_queue").select("id", { count: "exact", head: true }).eq("status", "queued");
   return { queued_total: count ?? 0, items: data };
 }
@@ -558,7 +567,7 @@ async function research(
   sentences: string[],
   exhibits: string[] = [],
 ): Promise<Map<number, Item[]>> {
-  const leads = await factCheckLeads(sentences);
+  const [leads, votes] = await Promise.all([factCheckLeads(sentences), voteRecords(supabase, sentences)]);
   const shown = exhibits.length
     ? "\n\nExhibits shown on this page (what each presents itself as; compare sentences that describe them):\n" +
       exhibits.map((e) => `- ${e}`).join("\n")
@@ -567,7 +576,7 @@ async function research(
   if (leads) tools.push({ type: "web_fetch_20250910", name: "web_fetch", max_uses: MAX_FETCHES_PER_CHECK });
   const out = await ask(supabase, "check", {
     system: CHECK_SYSTEM,
-    messages: [{ role: "user", content: `Today is ${today()}. Page: ${url}\n\nSentences:\n${numbered(sentences)}${shown}${leads}` }],
+    messages: [{ role: "user", content: `Today is ${today()}. Page: ${url}\n\nSentences:\n${numbered(sentences)}${shown}${votes}${leads}` }],
     // deno-lint-ignore no-explicit-any
     tools: tools as any,
     output_config: { effort: "medium", format: { type: "json_schema", schema: CHECK_SCHEMA } },
