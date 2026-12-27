@@ -515,6 +515,82 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
   });
 });
 
+Deno.test({ name: "member votes", sanitizeResources: false, sanitizeOps: false }, async (t) => {
+  const { memberVotes, votesFor, voteRecords } = await import("../functions/verify-api/votes.ts");
+  // deno-lint-ignore no-explicit-any
+  const sb = db as any;
+  const person = (person_id: string, lis_id: string | null, first_names: string[], last_name: string) =>
+    ({ person_id, lis_id, full_name: `${first_names.at(-1)} ${last_name}`, first_names, last_name, source_url: "https://m.gov" });
+  await must(db.from("congress_members").insert([
+    person("A1", "S1", ["Joana"], "Alder"), person("B1", null, ["Robert", "Bobby"], "Birch"), person("B2", null, ["Dana"], "Birch"),
+    person("R1", null, ["Pat"], "Rowan"), person("C1", null, ["Inés"], "Cedró"), person("Y1", null, ["Sam"], "Young"),
+  ]).select());
+  const roll = (chamber: string, bill: string, bill_names: string[], vote_date: string) => ({
+    chamber, congress: 2, session: 1, roll_number: vote_date === "2001-01-01" ? 1 : 2, vote_date, bill, bill_names, question: "On Passage",
+    result: "Passed", yeas: 0, nays: 0, present: 0, not_voting: 0, source_url: `https://${chamber}.gov/${bill}`, source_sha256: "x",
+  });
+  const rolls = await must(db.from("roll_calls").insert([
+    roll("house", "S 5", ["Kit Rowan Act"], "2001-01-01"), roll("senate", "S. 5", ["Kit Rowan Act"], "2001-01-01"),
+    roll("house", "H R 7", ["Harbor Act"], "2001-02-01"),
+  ]).select("id, chamber, bill"));
+  const vote = (roll: number, member_id: string, vote: string) =>
+    ({ roll_call_id: rolls[roll].id, member_id, member_name: member_id, party: "X", state: member_id === "B2" ? "BB" : "AA", vote });
+  await must(db.from("roll_call_votes").insert([
+    vote(1, "S1", "yea"), vote(0, "B1", "nay"), vote(0, "B2", "yea"), vote(0, "R1", "nay"), vote(0, "C1", "present"),
+    vote(0, "Y1", "not_voting"), vote(2, "B1", "yea"),
+  ]).select());
+  const evidence = async (sentence: string) =>
+    (await votesFor(sb, [sentence]))[0].map((v) => `${v.name} ${v.chamber} ${v.bill} ${v.vote}`);
+
+  await t.step("a sentence naming a member and a bill gets that vote, and only that bill's", async () => {
+    assertEquals(await evidence("Sen. Joana Alder voted against the Kit Rowan Act."), ["Joana Alder senate S. 5 yea"]);
+    assertEquals(await evidence("Alder voted against the Kit Rowan Act."), ["Joana Alder senate S. 5 yea"]);
+    assertEquals(await evidence("Bobby Birch’s vote on the Harbor Act"), ["Bobby Birch house H R 7 yea"]);
+    assertEquals(await evidence("Ines Cedro skipped S. 5."), ["Inés Cedró house S 5 present"]);
+  });
+  await t.step("the person a bill is named after isn't the member with that name", async () => {
+    assertEquals(await evidence("The Kit Rowan Act passed."), []);
+    assertEquals(await evidence("Pat Rowan opposed the Kit Rowan Act."), ["Pat Rowan house S 5 nay"]);
+  });
+  await t.step("shared, borrowed and everyday names give nothing", async () => {
+    assertEquals(await evidence("Birch voted against the Kit Rowan Act."), []);
+    assertEquals(await evidence("Morgan Alder voted against the Kit Rowan Act."), []);
+    assertEquals(await evidence("Alder Jones voted against the Kit Rowan Act."), []);
+    assertEquals(await evidence("Many young voters liked the Kit Rowan Act."), []);
+    assertEquals(await evidence("Rep. Alder voted against the Kit Rowan Act."), []);
+  });
+  await t.step("no bill held, or no member named, gives nothing", async () => {
+    assertEquals(await evidence("Joana Alder voted against the Meadow Act."), []);
+    assertEquals(await voteRecords(sb, ["Joana Alder voted against the Meadow Act."]), "");
+  });
+  await t.step("the check's text numbers each sentence and links the record", async () => {
+    const text = await voteRecords(sb, ["Nothing here.", "Joana Alder opposed the Kit Rowan Act."]);
+    assertEquals(/\n1\. \[/.test(text) && !/\n0\. /.test(text) && text.includes("https://senate.gov/S. 5"), true);
+  });
+  await t.step("the action answers for one person, and says when a name fits two", async () => {
+    const one = await memberVotes(sb, { member: "sen. joana alder", bill: "kit rowan act" });
+    assertEquals([one.ambiguous, one.bill_held, one.people.map((p) => p.votes.map((v) => v.vote))], [false, true, [["yea"]]]);
+    const two = await memberVotes(sb, { member: "Birch" });
+    assertEquals([two.ambiguous, two.people.map((p) => [p.name, p.votes.length])], [true, [["Bobby Birch", 2], ["Dana Birch", 1]]]);
+    assertEquals((await memberVotes(sb, { member: "Birch", state: "bb" })).people.map((p) => p.person_id), ["B2"]);
+    assertEquals((await memberVotes(sb, { member: "B1" })).people[0].votes.length, 2);
+    const none = await memberVotes(sb, { member: "Joana Alder", bill: "Meadow Act" });
+    assertEquals([none.bill_held, none.people[0].votes], [false, []]);
+    assertEquals((await memberVotes(sb, { member: "Nobody Here" })).people, []);
+    await assertRejects(() => memberVotes(sb, { member: " " }));
+  });
+  await t.step("a waiting claim comes with the record", async () => {
+    const { queueNext } = await import("../functions/verify-api/check.ts");
+    await must(db.from("sentence_memory").insert({ sentence_hash: "votes", sentence_text: "x", kind: "claim", outcome: [] }).select());
+    await must(db.from("claim_queue").insert({ sentence_hash: "votes", sentence_text: "Joana Alder opposed the Kit Rowan Act.", page_url: "https://p.com", picked_at: "2001-01-01" }).select());
+    const { items } = await queueNext(sb, { limit: 50 });
+    // deno-lint-ignore no-explicit-any
+    const withVotes = (items as any[]).filter((i) => i.roll_call_votes);
+    assertEquals(withVotes.map((i) => [i.sentence_text, i.roll_call_votes[0].vote]), [["Joana Alder opposed the Kit Rowan Act.", "yea"]]);
+    await must(db.from("claim_queue").delete().eq("sentence_hash", "votes").select());
+  });
+});
+
 Deno.test("ping answers only with the token, and uses no database or Claude", async () => {
   // Loads the real index.ts, catching its request handler instead of opening a port. The database
   // address goes nowhere, so a ping that read or wrote anything would fail.

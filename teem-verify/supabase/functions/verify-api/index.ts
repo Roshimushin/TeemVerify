@@ -47,6 +47,8 @@
 //   audit_report   { audit_id, notion_url? }    -> error rate by tier for text facts; cause claims
 //                                                     and relevance apart
 //   audit_relevance {}                          -> claims Becket said would or wouldn't matter to voters
+//   member_votes   { member, bill?, state?, chamber? } -> how a member of Congress voted, from the official
+//                                                     roll calls held; free, no Claude call (see votes.ts)
 //   ping           {}                           -> { ok: true } if the server is up; free, touches no data
 //   spend          {}                           -> what Claude calls have cost so far today (UTC)
 
@@ -61,6 +63,7 @@ import { readImages } from "./images.ts";
 import { EMBEDDING_MODEL, reportDuplicates, topMatches } from "./library.ts";
 import { linkFacts, linkLog } from "./links.ts";
 import { addSayDo } from "./saydo.ts";
+import { memberVotes } from "./votes.ts";
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -251,6 +254,8 @@ Deno.serve(async (req) => {
         return reply(await blindReport(supabase));
       case "add_say_do":
         return reply(await addSayDo(supabase, body));
+      case "member_votes":
+        return reply(await memberVotes(supabase, body));
       case "spend":
         return reply({ spent_today_usd: await spentToday(supabase) });
       default:

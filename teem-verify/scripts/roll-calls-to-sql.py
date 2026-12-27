@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns official roll call files into SQL for the roll_calls tables (018_roll_calls.sql).
 
-Usage: python3 roll-calls-to-sql.py --law "Public Law 119-21" vote.xml=https://source/vote.xml ... > votes.sql
+Usage: python3 roll-calls-to-sql.py --law "Public Law 119-21" --name "One Big Beautiful Bill Act" vote.xml=https://source/vote.xml ... > votes.sql
 
 Reads the XML the House Clerk (clerk.house.gov/evs) and the Senate (senate.gov/legislative/LIS)
 publish for each vote. Stops if the members listed don't add up to the record's own totals.
@@ -60,6 +60,8 @@ def senate(root):
 def quote(value):
     if value is None:
         return "null"
+    if isinstance(value, list):
+        return "array[" + ", ".join(quote(v) for v in value) + "]::text[]"
     return str(value) if isinstance(value, int) else "'" + str(value).replace("'", "''") + "'"
 
 
@@ -88,6 +90,7 @@ on conflict (roll_call_id, member_id) do update
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--law", help='the law the bill became, e.g. "Public Law 119-21"')
+    parser.add_argument("--name", action="append", default=[], help='what people call the bill, e.g. "Laken Riley Act"; repeat for more')
     parser.add_argument("files", nargs="+", metavar="FILE=URL", help="a downloaded vote file and the address it came from")
     args = parser.parse_args()
     for pair in args.files:
@@ -99,6 +102,9 @@ def main():
         root = ET.fromstring(data)
         record, members = house(root) if root.tag == "rollcall-vote" else senate(root)
         record |= {"law": args.law, "source_url": url, "source_sha256": hashlib.sha256(data).hexdigest()}
+        # Without --name, a re-import leaves the stored names alone.
+        if args.name:
+            record["bill_names"] = args.name
         print(to_sql(record, members))
 
 
