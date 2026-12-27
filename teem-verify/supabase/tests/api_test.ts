@@ -6,11 +6,25 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 let calls = 0;
 // Set to make the stand-in answer a challenge re-check, or a live check.
+const linkRequests: string[] = [];
 let recheck: Record<string, unknown> | null = null;
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ").filter((w) => w && w !== "not" && w !== "the").sort().join(" ");
 Deno.serve({ port: 3998, onListen: () => {} }, async (req) => {
   calls++;
   const body = await req.json();
+  if (String(body.system).includes("claims in a fact library relate")) {
+    // Stand-in for linking: a pair that mentions "turnout" is linked, with B as the related fact.
+    const list = [...body.messages[0].content.matchAll(/(\d+)\. A: (.*)\n   B: (.*)/g)];
+    linkRequests.push(body.messages[0].content);
+    const results = list.map(([, i, a, b]) => ({
+      index: Number(i), related: "B", reason: `Why: ${a}`,
+      relation: /turnout/.test(a + b) ? "context" : "none",
+    }));
+    return Response.json({
+      id: "m", type: "message", role: "assistant", model: body.model, stop_reason: "end_turn",
+      content: [{ type: "text", text: JSON.stringify({ results }) }], usage: { input_tokens: 10, output_tokens: 10 },
+    });
+  }
   if (recheck) {
     return Response.json({
       id: "m", type: "message", role: "assistant", model: body.model, stop_reason: "end_turn",
@@ -42,12 +56,13 @@ Deno.serve({ port: 3998, onListen: () => {} }, async (req) => {
   });
 });
 
-const { checkSentences, submitResults, linkBlocks } = await import("../functions/verify-api/check.ts");
+const { blockDetail, checkSentences, submitResults, linkBlocks } = await import("../functions/verify-api/check.ts");
 const { queueAdd } = await import("../functions/verify-api/batch.ts");
 const { auditAnswer, auditCandidates, auditChain, auditDraw, auditPool, auditRelevance, auditReport } = await import("../functions/verify-api/audit.ts");
 const { challengeBlock, confirmBlock } = await import("../functions/verify-api/feedback.ts");
 const { sourcedTier } = await import("../functions/verify-api/library.ts");
 const { blindFinal, blindNext, blindPick, blindPrepare, blindReport } = await import("../functions/verify-api/blind.ts");
+const { linkFacts, linkLog } = await import("../functions/verify-api/links.ts");
 const { reportDuplicates } = await import("../functions/verify-api/library.ts");
 
 const db = createClient("http://localhost:3999", "x", {
@@ -103,7 +118,7 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
   await t.step("its opposite is a second block, with a proposed link", async () => {
     await research(item("Brookhaven opened not a public library in 2024.", 4, "https://a.gov/1"));
     assertEquals((await like("%Brookhaven%library%")).length, 2);
-    const links = await must(db.from("block_links").select("relation, status"));
+    const links = await must(db.from("block_links").select("relation, status").neq("from_block_id", "00000000-0000-0000-0000-000000002201"));
     assertEquals(links, [{ relation: "counters", status: "proposed" }]);
     assertEquals((await must(db.from("exhibits").select("id").eq("source_url", "https://a.gov/1"))).length, 1);
   });
@@ -155,10 +170,12 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
     const [a, b] = await like("%Ashford%");
     const link = { from_block_id: a.id, to_block_id: b.id, relation: "same_event" };
     // deno-lint-ignore no-explicit-any
-    await linkBlocks(db as any, link);
+    await assertRejects(() => linkBlocks(db as any, link), Error, "needs a note");
+    // deno-lint-ignore no-explicit-any
+    await linkBlocks(db as any, { ...link, note: "One opening, told twice." });
     await must(db.from("block_links").update({ status: "confirmed", confirmed_by: "becket" }).match(link).select());
     // deno-lint-ignore no-explicit-any
-    await linkBlocks(db as any, link);
+    await linkBlocks(db as any, { ...link, relation: "context", note: "Another reading." });
     assertEquals(await must(db.from("block_links").select("status").match(link)), [{ status: "confirmed" }]);
   });
 
@@ -234,7 +251,10 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
     const { candidates } = await auditCandidates(d);
     assertEquals(causes.every((id) => candidates.some((c: { id: string }) => c.id === id)), true);
     assertEquals(JSON.stringify(candidates).includes("tier"), false);
-    await must(db.from("block_links").insert(causes.map((id) => ({ from_block_id: id === causes[0] ? causes[1] : causes[0], to_block_id: id, relation: "counters" }))).select());
+    const [other] = await like("%Ashford%");
+    for (const id of causes) {
+      await linkBlocks(d, { from_block_id: other.id, to_block_id: id, relation: "counters", note: "Another cause." });
+    }
 
     const before = await tiers();
     await assertRejects(() => auditDraw(d, { size: 10, cause_ids: [crypto.randomUUID()] }), Error, "Every cause claim");
@@ -377,6 +397,37 @@ Deno.test({ name: "fact map", sanitizeResources: false, sanitizeOps: false }, as
     assertEquals(await blindFinal(d, { review_id: knew.review.id, tier: 2 }), { outcome: "reviewed" });
     const later = await blindReport(d);
     assertEquals([later.blinded, later.not_blinded], [2, 3]);
+  });
+
+  await t.step("a new fact is linked to related facts, with the reason on record", async () => {
+    // deno-lint-ignore no-explicit-any
+    const d = db as any;
+    const first = await research(item("Larkspur turnout reached sixty percent in the 2024 mayoral election.", 1, "https://v.gov/1"));
+    const second = await research(item("Larkspur turnout reached sixty percent in the 2020 mayoral election.", 1, "https://v.gov/2"));
+    const pair = [first.block_id, second.block_id].sort();
+    const [link] = await must(db.from("block_links").select("from_block_id, to_block_id, relation, status, note, decision_id")
+      .in("from_block_id", pair).in("to_block_id", pair));
+    assertEquals([link.relation, link.status, link.from_block_id], ["context", "proposed", pair[1]]);
+    const { lines } = await linkLog(d, { block_id: pair[0] as string });
+    const line = lines.find((l) => l.id === link.decision_id)!;
+    assertEquals([line.reason, line.judge_model, line.actor, line.from_tier, line.to_tier], [link.note, "claude-haiku-5-5", "model", 1, 1]);
+    assertEquals([line.from_text, line.to_text].sort(), [first.text, second.text].sort());
+    assertEquals(line.similarity > 0.85, true);
+    assertEquals(linkRequests.some((r) => /tier/i.test(r)), false);
+
+    // Context is shown on the fact it explains, not the other way round.
+    assertEquals((await blockDetail(d, { block_id: pair[0] as string })).related.map((r) => [r.related_id, r.relation]), [[pair[1], "context"]]);
+    assertEquals((await blockDetail(d, { block_id: pair[1] as string })).related, []);
+
+    // Compared once. A new wording brings the pair back, and the old line stays in the log.
+    while ((await linkFacts(d, { limit: 40 })).compared);
+    const before = calls;
+    assertEquals(await linkFacts(d, {}), { compared: 0, made: {} });
+    assertEquals(calls, before);
+    await must(db.from("blocks").update({ claim_text: `${first.text} So said the clerk.` }).eq("id", first.block_id).select("id"));
+    assertEquals((await linkFacts(d, { daily_cap_usd: 0 })).stopped, "Today's spending cap is reached.");
+    assertEquals((await linkFacts(d, {})).compared >= 1, true);
+    assertEquals((await linkLog(d, { block_id: pair[0] as string })).lines.filter((l) => l.from_block_id === pair[1]).length, 2);
   });
 
   await t.step("no stored tier changed", async () => {

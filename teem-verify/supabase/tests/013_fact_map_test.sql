@@ -11,8 +11,9 @@ begin
   assert (select count(*) from match_blocks(array_fill(0.1, array[384])::extensions.vector)) = 1, 'same model matches';
   assert (select count(*) from match_blocks(array_fill(0.1, array[384])::extensions.vector, query_model => 'other')) = 0, 'other models never do';
   begin
-    insert into block_links (from_block_id, to_block_id, relation, status)
-      values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 'supports', 'confirmed');
+    perform record_link_decisions('[{"from_block_id": "00000000-0000-0000-0000-000000000001", "to_block_id": "00000000-0000-0000-0000-000000000002",
+      "relation": "supports", "reason": "r", "judge_model": "m", "judge_rules": "v", "actor": "model"}]');
+    update block_links set status = 'confirmed';
     raise exception 'an unconfirmed link was saved as confirmed';
   exception when check_violation then null;
   end;

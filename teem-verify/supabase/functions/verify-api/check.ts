@@ -29,12 +29,12 @@ import { reviseBlock } from "./feedback.ts";
 import { type Provenance, submitExhibit } from "./exhibits.ts";
 import { attachSayDo, type SayDo, tidySayDo } from "./saydo.ts";
 import {
-  addExhibits, EMBEDDING_MODEL, findStored, hasSource, NEEDS_SOURCE, proposeLink, queueTierReview, saveBlock,
-  sourcedTier, topMatches,
+  addExhibits, EMBEDDING_MODEL, findStored, hasSource, NEEDS_SOURCE, queueTierReview, saveBlock, sourcedTier, topMatches,
 } from "./library.ts";
+import { LINK_RELATIONS, linkNewBlocks, recordLinks, relatedFacts } from "./links.ts";
 
 // Claude Haiku 5.5 does every paid step (Becket's choice, Oct 28, 2026).
-const MODEL = "claude-haiku-5-5";
+export const MODEL = "claude-haiku-5-5";
 // Haiku 5.5 prices in US dollars (prompts up to 100K tokens), and web search per search.
 const PRICE_PER_INPUT_TOKEN = 0.1 / 1_000_000;
 const PRICE_PER_OUTPUT_TOKEN = 0.5 / 1_000_000;
@@ -393,18 +393,22 @@ export async function submitResults(
 
 // ---------- links between blocks ----------
 
-// Proposes a link between two blocks; only Becket can confirm one. First kind: conflict of interest, where the context is a
-// Tier 1 block like "Funder F funded study S", shown on S. It never changes S's tier.
+// Proposes a link between two blocks; only Becket can confirm one. "note" says why the two belong
+// together, in plain words: it goes in the log (022_link_web.sql) and on the card. A conflict of
+// interest is a Tier 1 block like "Funder F funded study S", shown on S. It never changes S's tier.
 export async function linkBlocks(
   supabase: SupabaseClient,
-  { from_block_id, to_block_id, relation = "coi", note, actor = "claude_code" }:
-    { from_block_id: string; to_block_id: string; relation?: string; note?: string; actor?: string },
+  { from_block_id, to_block_id, relation = "coi", note, model = "not stated", actor = "claude_code" }:
+    { from_block_id: string; to_block_id: string; relation?: string; note?: string; model?: string; actor?: string },
 ) {
   if (!from_block_id || !to_block_id) throw new Error("link_blocks needs from_block_id and to_block_id");
+  if (!LINK_RELATIONS.includes(relation)) throw new Error(`relation must be one of ${LINK_RELATIONS.join(", ")}`);
+  if (!note?.trim()) throw new Error("link_blocks needs a note: why these two belong together");
   const { data: from, error } = await supabase.from("blocks").select("tier").eq("id", from_block_id).single();
   if (error) throw error;
   if (relation === "coi" && from.tier !== 1) throw new Error("A conflict-of-interest link needs a Tier 1 block as its context");
-  await proposeLink(supabase, { from_block_id, to_block_id, relation, note, actor });
+  await recordLinks(supabase, [{ from_block_id, to_block_id, relation, reason: note.trim() }],
+    { model, rules: "chosen in a research session", actor });
   return { linked: true, status: "proposed" };
 }
 
@@ -447,6 +451,7 @@ export async function blockDetail(supabase: SupabaseClient, { block_id }: { bloc
     block,
     exhibits: await exhibitsFor(supabase, block_id),
     context: links ?? [],
+    related: await relatedFacts(supabase, block_id),
     history,
     challenges: challenges ?? [],
     wording: wording ?? [],
@@ -467,7 +472,7 @@ export async function spentToday(supabase: SupabaseClient): Promise<number> {
   return data.reduce((sum, row) => sum + Number(row.cost_usd), 0);
 }
 
-type Purpose = "triage" | "compare" | "check" | "image" | "recheck" | "exhibit" | "blind";
+type Purpose = "triage" | "compare" | "check" | "image" | "recheck" | "exhibit" | "blind" | "link";
 
 async function logSpend(supabase: SupabaseClient, purpose: Purpose, usage: Anthropic.Usage) {
   const searches = usage.server_tool_use?.web_search_requests ?? 0;
@@ -709,6 +714,7 @@ async function saveResearched(
     if (bare) throw new Error(`${NEEDS_SOURCE}. Missing for: "${bare.text}"`);
   }
   const saved: Item[] = [];
+  const newBlocks: string[] = [];
   for (const given of items) {
     const item = tidyLayers({ ...given, quote: fitQuote(sentence, given.quote), exhibits: noEncyclopedias(given.exhibits) });
     if (item.kind === "not_a_claim") {
@@ -762,10 +768,11 @@ async function saveResearched(
       embedding_model: EMBEDDING_MODEL,
       ...layerColumns(item),
     }, item.exhibits);
-    for (const other of opposites) {
-      await proposeLink(supabase, {
-        from_block_id: blockId, to_block_id: other.id, relation: "counters", note: "Says the opposite", actor,
-      });
+    newBlocks.push(blockId);
+    if (opposites.length) {
+      await recordLinks(supabase, opposites.map((other) => ({
+        from_block_id: blockId, to_block_id: other.id, relation: "counters", reason: "The two claims say opposite things.",
+      })), { model: MODEL, rules: "same or opposite check", actor: "model" });
     }
 
     await supabase.from("tier_history").insert({
@@ -778,6 +785,7 @@ async function saveResearched(
     if (url) await supabase.from("sightings").insert({ block_id: blockId, page_url: url, quoted_text: sentence });
     saved.push({ ...item, tier, reason, block_id: blockId });
   }
+  await linkNewBlocks(supabase, newBlocks);
   return await attachSayDo(supabase, saved);
 }
 

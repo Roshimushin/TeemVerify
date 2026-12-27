@@ -34,6 +34,14 @@
   const CHARGED_MEANING = "That the words were used is a fact. What they mean here depends on the context, and is graded on it. What the speaker intended isn't graded.";
   const CONTESTED = "Contested";
   const CONTESTED_MEANING = "Each side's conclusion rests on its own verified evidence; the dispute is about how much, or what it means. Shown with how large each side really is.";
+  const RELATED_MEANING = "Being linked doesn't make either claim true or false. Each one stands on its own evidence.";
+  const RELATED_KINDS = {
+    counters: "Counterpoint",
+    not_enough: "True, but doesn't settle this",
+    context: "Context",
+    supports: "Supports this",
+    same_event: "Same event",
+  };
   const COI_MEANING = "Shown as context. It's a reason to check the study's methods closely; it doesn't refute it or lower its tier.";
   const SAY_DO_TITLES = { credit_taking: "Taking credit: their own record", accusation: "Accusing others: their own record" };
   const SAY_DO_RELATIONS = { match: "Said and did match", gap: "Said and did differ" };
@@ -1104,6 +1112,25 @@
     return section;
   }
 
+  // Facts linked to this one, closed until the reader opens them, each with the reason it's there.
+  function relatedSection(related) {
+    const box = el("details", "tv-section tv-related");
+    box.append(el("summary", "", `Related facts (${related.length})`), el("p", "tv-meaning", RELATED_MEANING));
+    const items = el("ul");
+    for (const fact of related) {
+      const row = el("li");
+      const kind = `${RELATED_KINDS[fact.relation] ?? "Related"}${fact.status === "confirmed" ? "" : " · suggested by AI"}`;
+      row.append(
+        el("p", "tv-related-kind", kind),
+        el("p", "", `${fact.claim_text} (Tier ${fact.tier})`),
+        el("p", "tv-meaning", `Why it's here: ${fact.reason}`),
+      );
+      items.append(row);
+    }
+    box.append(items);
+    return box;
+  }
+
   async function loadDetail(blockId, section, view) {
     const reply = await chrome.runtime.sendMessage({ type: "api", action: "block_detail", payload: { block_id: blockId } });
     section.replaceChildren(el("h3", "", "Tier history"));
@@ -1111,7 +1138,7 @@
       section.append(el("p", "tv-meaning", "Couldn't load the history."));
       return;
     }
-    const { block, history, challenges = [], wording = [], sightings, context = [] } = reply.data;
+    const { block, history, challenges = [], wording = [], sightings, context = [], related = [] } = reply.data;
     const coi = context.filter((c) => c.relation === "coi" && c.context);
     if (coi.length) {
       const box = el("div", "tv-section");
@@ -1123,6 +1150,7 @@
       box.append(items, el("p", "tv-meaning", COI_MEANING));
       section.before(box);
     }
+    if (related.length) section.before(relatedSection(related));
     if (block.status === "reviewed") {
       view.querySelector(".tv-card-head .tv-badge")?.replaceWith(el("span", "tv-badge", "Reviewed"));
       view.querySelector(".tv-confirm")?.remove();
