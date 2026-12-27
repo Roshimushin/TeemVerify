@@ -36,7 +36,8 @@ ${CLASSIFY_RULES}
 ## 2. The four tiers (claims only)
 - Tier 1, verified: affirmatively shown true beyond reasonable doubt by primary evidence you found. At least one source must be attached that shows it: a link to a primary record or original reporting. An encyclopedia or a fact-checker's verdict alone is not enough. With no such source, it is not Tier 1.
 - Tier 2, good-faith conclusion: a reasonable inference built on Tier 1 facts (causes, motives inferred from actions, a single unreplicated study's conclusion, a fact-checker's verdict).
-- Tier 3, unverified: not established either way. The default when evidence is thin, missing or conflicting.
+- Tier 3, unverified: you looked, and it isn't established either way. The default when the evidence you looked for is thin, missing or conflicting. A claim too vague to search for is Tier 3 too: say what's missing.
+- Not checked yet (not a tier): if none of your searches covered a claim, give it tier null and the reason "Not checked yet." It stays in the research queue. Never use Tier 3 for a claim you didn't look into.
 - Tier 4, refuted: only with affirmative proof of falsity, by one of two routes: (a) contradiction: it contradicts an established Tier 1 fact; (b) expected-evidence test: if it were true, evidence would have to exist, and a documented search by people able to find it (officials, records) found none.
 Symmetric high bar: Tier 1 needs proof of truth, Tier 4 needs proof of falsity. "No evidence it's true" is Tier 3, not Tier 4.
 Contested (a flavor of Tier 2, never a fifth tier): set "flavor": "contested" only when each side has a good-faith conclusion resting on its own live Tier 1 evidence and the dispute is about magnitude or interpretation. Give each side as a "views" entry with the url of its strongest exhibit and how large that side really is. Headcount or loudness never qualifies; a side whose evidence was retracted or refuted isn't a side. Thin evidence on both sides is Tier 3, not contested. Many contests dissolve once scope is stated (short vs. long term, small vs. large change): split by scope first. Who funded a study is context, never a refutation. Otherwise "flavor": "none".
@@ -70,7 +71,7 @@ Reason types: "new_evidence" (the reader brings evidence), "wording_or_scope" (t
 ## The four tiers
 - Tier 1, verified: affirmatively shown true beyond reasonable doubt by primary evidence you found. At least one source must be attached that shows it: a link to a primary record or original reporting. An encyclopedia or a fact-checker's verdict alone is not enough. With no such source, it is not Tier 1.
 - Tier 2, good-faith conclusion: a reasonable inference built on Tier 1 facts (causes, motives inferred from actions, a single unreplicated study's conclusion, a fact-checker's verdict).
-- Tier 3, unverified: not established either way. The default when evidence is thin, missing or conflicting.
+- Tier 3, unverified: you looked, and it isn't established either way. The default when the evidence you looked for is thin, missing or conflicting.
 - Tier 4, refuted: only with affirmative proof of falsity, by contradiction of an established Tier 1 fact, or by the expected-evidence test (if it were true, evidence would have to exist, and a documented search by people able to find it found none).
 Symmetric high bar: Tier 1 needs proof of truth, Tier 4 needs proof of falsity. "No evidence it's true" is Tier 3, not Tier 4.
 
@@ -183,7 +184,7 @@ const ITEM = {
     views: { type: "array", items: VIEW, description: "Meaning layer or contested claim: each side's position; empty otherwise" },
     pattern: { type: "array", items: PATTERN_ENTRY, description: "Intent layer: dated actions on record; empty otherwise" },
     text: { type: "string", description: "Precise neutral rewording of the claim or statement" },
-    tier: { type: ["integer", "null"], description: "1-4 for claims, null otherwise" },
+    tier: { type: ["integer", "null"], description: "1-4 for a claim you looked into; null for a claim you didn't, and for anything that isn't a claim" },
     reason: { type: "string" },
     scope: { type: ["string", "null"] },
     as_of: { type: ["string", "null"], description: "YYYY-MM-DD for time-bound facts" },

@@ -277,6 +277,17 @@ export async function checkSentences(
       continue;
     }
     r.items = await saveResearched(supabase, embed, url, r.sentence, items, "model");
+    if (r.items.some(notChecked)) {
+      // The search didn't get to every claim: what was found is kept, and the sentence stays queued.
+      const key = await hash(r.sentence);
+      await remember(supabase, key, r.sentence, r.items, true);
+      await enqueue(supabase, key, r.sentence, url);
+      const { error } = await supabase.from("claim_queue")
+        .update({ status: "queued", done_at: null }).eq("sentence_hash", key);
+      if (error) throw error;
+      r.status = "queued";
+      continue;
+    }
     await finishQueued(supabase, await hash(r.sentence), r.sentence, r.items, "Checked now from the extension");
   }
   return { results, spent_today_usd: await spentToday(supabase) };
@@ -673,6 +684,11 @@ async function saveNonFact(supabase: SupabaseClient, embed: Embed, url: string, 
   if (error) throw error;
 }
 
+// A claim nobody has looked into yet has no tier. Tier 3 means someone looked and couldn't settle it.
+function notChecked(item: Pick<Item, "kind" | "tier">): boolean {
+  return item.kind === "claim" && ![1, 2, 3, 4].includes(item.tier as number);
+}
+
 // Saves researched items: claims become ai_draft blocks with exhibits, tier history and a
 // sighting; values, opinions and forecasts go to non_fact_tags. Returns the items with block ids.
 async function saveResearched(
@@ -685,6 +701,10 @@ async function saveResearched(
 ): Promise<Item[]> {
   // A research session can go back and find the source, so nothing is saved until it has.
   if (actor === "claude_code") {
+    const ungraded = items.find(notChecked);
+    if (ungraded) {
+      throw new Error(`Every claim needs a tier from 1 to 4. Use Tier 3 only if you looked and couldn't settle it. Missing for: "${ungraded.text}"`);
+    }
     const bare = items.find((i) => i.kind === "claim" && i.tier === 1 && !hasSource(noEncyclopedias(i.exhibits)));
     if (bare) throw new Error(`${NEEDS_SOURCE}. Missing for: "${bare.text}"`);
   }
@@ -700,13 +720,17 @@ async function saveResearched(
       saved.push(item);
       continue;
     }
+    if (notChecked(item)) {
+      saved.push({ ...item, tier: null, reason: "Not checked yet." });
+      continue;
+    }
     // Claude Code researching a stored claim (a fact-checker seed) updates that block in place.
     if (actor === "claude_code" && item.block_id) {
       saved.push(await reviseBlock(supabase, embed, item.block_id, item, actor));
       continue;
     }
 
-    const foundTier = item.tier && item.tier >= 1 && item.tier <= 4 ? item.tier : 3;
+    const foundTier = item.tier as number;
     const { tier, reason } = sourcedTier(foundTier, item.reason, item.exhibits);
     // Already in the library? Then this is one more source and sighting for the stored claim, and
     // its tier stands: a different finding goes to Becket for review.
