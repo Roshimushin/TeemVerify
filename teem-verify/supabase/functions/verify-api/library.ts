@@ -9,7 +9,7 @@ export const EMBEDDING_MODEL = "gte-small";
 
 // Comparing costs a fraction of a cent. Callers that don't send Becket's daily cap get this one,
 // the extension's default. Never raise it without his yes.
-const DEFAULT_DAILY_CAP_USD = 5;
+export const DEFAULT_DAILY_CAP_USD = 5;
 
 const CLAIM_MATCH_THRESHOLD = 0.8;
 const CANDIDATES = 3;
@@ -17,8 +17,6 @@ const CANDIDATES = 3;
 type Embed = (text: string) => Promise<string>;
 type Exhibit = { url: string; location: string; source_type: string };
 export type StoredMatch = { id: string; claim_text: string; tier: number; status: string; reason: string | null };
-
-export const LINK_RELATIONS = ["coi", "supports", "counters", "context", "same_event"];
 
 export async function topMatches(supabase: SupabaseClient, fn: string, embedding: string, threshold: number, count: number) {
   const { data, error } = await supabase.rpc(fn, {
@@ -119,19 +117,6 @@ export async function queueTierReview(
     block_id: block.id,
     detail: { stored_tier: block.tier, found_tier: found.tier, found_text: found.text, found_reason: found.reason, actor: found.actor },
   });
-  if (error) throw error;
-}
-
-// Suggests a link between two blocks. An existing link, confirmed or not, stays as it is.
-export async function proposeLink(
-  supabase: SupabaseClient,
-  link: { from_block_id: string; to_block_id: string; relation: string; note?: string | null; actor: string },
-) {
-  if (!LINK_RELATIONS.includes(link.relation)) throw new Error(`relation must be one of ${LINK_RELATIONS.join(", ")}`);
-  const { error } = await supabase.from("block_links").upsert(
-    { ...link, note: link.note ?? null, status: "proposed" },
-    { onConflict: "from_block_id,to_block_id,relation", ignoreDuplicates: true },
-  );
   if (error) throw error;
 }
 

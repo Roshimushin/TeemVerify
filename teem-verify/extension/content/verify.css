@@ -490,6 +490,27 @@ html.tv-xray .tv-chip {
   text-transform: uppercase;
 }
 
+.tv-related summary {
+  color: var(--tv-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tv-section.tv-related li {
+  margin: 10px 0;
+}
+
+.tv-related li p {
+  margin: 2px 0;
+}
+
+.tv-related-kind {
+  color: var(--tv-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .tv-section ul {
   margin: 0;
   padding: 0;

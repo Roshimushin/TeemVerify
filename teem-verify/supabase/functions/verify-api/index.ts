@@ -29,8 +29,11 @@
 //   prioritize     { sentence, url? }           -> "Research this": front of the research queue
 //   check_exhibit  { image_url, url, context?, daily_cap_usd } -> an exhibit's provenance, checked now
 //   queue_exhibit  { image_url, url }           -> an exhibit to the front of the research queue
-//   link_blocks    { from_block_id, to_block_id, relation?, note? } -> proposes a link between two
-//                                                     blocks: coi, supports, counters, context, same_event
+//   link_blocks    { from_block_id, to_block_id, relation?, note, model? } -> proposes a link between
+//                                                     two blocks and logs why (see links.ts)
+//   link_facts     { limit?, daily_cap_usd? }   -> compares up to 40 close pairs of facts and links the
+//                                                     related ones; every decision is logged with its reason
+//   link_log       { block_id?, since?, offset? } -> the log of link decisions, 200 a page
 //   report_duplicates { limit? }                -> compares close pairs of blocks and lists likely
 //                                                     duplicates for review; merges nothing (see library.ts)
 //   add_say_do     { pair }                     -> a dated statement-action pair, entered by hand
@@ -56,6 +59,7 @@ import { batchLog, batchStats, queueAdd } from "./batch.ts";
 import { challengeBlock, confirmBlock, prioritize, rewordBlock } from "./feedback.ts";
 import { readImages } from "./images.ts";
 import { EMBEDDING_MODEL, reportDuplicates, topMatches } from "./library.ts";
+import { linkFacts, linkLog } from "./links.ts";
 import { addSayDo } from "./saydo.ts";
 
 const supabase = createClient(
@@ -127,6 +131,8 @@ const EXPORT_TABLES = [
   "wording_history",
   "seed_reviews",
   "block_links",
+  "link_decisions",
+  "link_checks",
   "say_do_pairs",
   "research_batches",
   "tier_guard_log",
@@ -207,6 +213,10 @@ Deno.serve(async (req) => {
         return reply(await queueExhibit(supabase, body));
       case "link_blocks":
         return reply(await linkBlocks(supabase, body));
+      case "link_facts":
+        return reply(await linkFacts(supabase, body));
+      case "link_log":
+        return reply(await linkLog(supabase, body));
       case "report_duplicates":
         return reply(await reportDuplicates(supabase, body));
       case "queue_add":
