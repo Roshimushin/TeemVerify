@@ -143,7 +143,8 @@ export async function memberVotes(
     };
     ids = members.filter(named).map((m) => m.person_id);
   }
-  const billRolls = bill ? findBills(bill, rolls) : rolls;
+  // The House writes "S 5" and the Senate "S. 5": a bill given exactly as either record has it finds both.
+  const billRolls = bill ? rolls.filter((r) => billNumber(r.bill) === billNumber(bill) || findBills(bill, [r]).length) : rolls;
   let votes = await votesOf(supabase, ids);
   if (state) votes = votes.filter((v) => v.state === state.toUpperCase());
   if (chamber) votes = votes.filter((v) => v.chamber === chamber.toLowerCase());
