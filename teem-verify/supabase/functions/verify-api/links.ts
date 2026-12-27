@@ -15,7 +15,6 @@ export const LINK_RULES = "2026-12-27";
 const PAIRS_PER_CALL = 20;
 const MAX_PAIRS = 40;
 const LOG_PAGE = 200;
-const MAX_RELATED = 6;
 
 // Also given to the weekly second-model check (scripts/cloud/link-check.py), word for word.
 export const LINK_SYSTEM = `You decide how pairs of claims in a fact library relate, so a reader who sees one can be shown the other. You judge only the connection between the two claims. Don't judge whether either is true, and never judge a person.
@@ -129,7 +128,8 @@ export async function linkNewBlocks(supabase: SupabaseClient, block_ids: string[
   else await work;
 }
 
-// The facts to show beside one claim, those that could change a reader's mind first.
+// Every fact linked to one claim, those that could change a reader's mind first. Nothing is left out
+// here: the card shows the first few and folds the rest behind a count.
 const ORDER = ["counters", "not_enough", "context", "supports", "same_event"];
 
 export async function relatedFacts(supabase: SupabaseClient, block_id: string) {
@@ -138,8 +138,7 @@ export async function relatedFacts(supabase: SupabaseClient, block_id: string) {
     .eq("block_id", block_id);
   if (error) throw error;
   return data
-    .sort((a, b) => ORDER.indexOf(a.relation) - ORDER.indexOf(b.relation) || (b.similarity ?? 0) - (a.similarity ?? 0))
-    .slice(0, MAX_RELATED);
+    .sort((a, b) => ORDER.indexOf(a.relation) - ORDER.indexOf(b.relation) || (b.similarity ?? 0) - (a.similarity ?? 0));
 }
 
 export async function linkLog(
