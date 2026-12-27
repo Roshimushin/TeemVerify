@@ -574,6 +574,9 @@ Deno.test({ name: "member votes", sanitizeResources: false, sanitizeOps: false }
     assertEquals([two.ambiguous, two.people.map((p) => [p.name, p.votes.length])], [true, [["Bobby Birch", 2], ["Dana Birch", 1]]]);
     assertEquals((await memberVotes(sb, { member: "Birch", state: "bb" })).people.map((p) => p.person_id), ["B2"]);
     assertEquals((await memberVotes(sb, { member: "B1" })).people[0].votes.length, 2);
+    for (const bill of ["S 5", "S. 5", "s5"]) {
+      assertEquals((await memberVotes(sb, { member: "Joana Alder", bill })).people[0].votes.length, 1);
+    }
     const none = await memberVotes(sb, { member: "Joana Alder", bill: "Meadow Act" });
     assertEquals([none.bill_held, none.people[0].votes], [false, []]);
     assertEquals((await memberVotes(sb, { member: "Nobody Here" })).people, []);
