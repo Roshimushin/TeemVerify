@@ -35,6 +35,7 @@
   const CONTESTED = "Contested";
   const CONTESTED_MEANING = "Each side's conclusion rests on its own verified evidence; the dispute is about how much, or what it means. Shown with how large each side really is.";
   const RELATED_MEANING = "Being linked doesn't make either claim true or false. Each one stands on its own evidence.";
+  const RELATED_SHOWN = 5; // a guide, not a cap: the rest are one click away
   const RELATED_KINDS = {
     counters: "Counterpoint",
     not_enough: "True, but doesn't settle this",
@@ -1121,8 +1122,20 @@
   function relatedSection(related) {
     const box = el("details", "tv-section tv-related");
     box.append(el("summary", "", `Related facts (${related.length})`), el("p", "tv-meaning", RELATED_MEANING));
+    // One leftover fact is shown instead of folded, because a "1 more" line would take the same room.
+    const shown = related.length <= RELATED_SHOWN + 1 ? related.length : RELATED_SHOWN;
+    box.append(relatedList(related.slice(0, shown)));
+    if (shown < related.length) {
+      const rest = el("details", "tv-related-more");
+      rest.append(el("summary", "", `${related.length - shown} more related facts`), relatedList(related.slice(shown)));
+      box.append(rest);
+    }
+    return box;
+  }
+
+  function relatedList(facts) {
     const items = el("ul");
-    for (const fact of related) {
+    for (const fact of facts) {
       const row = el("li");
       const kind = `${RELATED_KINDS[fact.relation] ?? "Related"}${fact.status === "confirmed" ? "" : " · suggested by AI"}`;
       row.append(
@@ -1132,8 +1145,7 @@
       );
       items.append(row);
     }
-    box.append(items);
-    return box;
+    return items;
   }
 
   async function loadDetail(blockId, section, view) {
