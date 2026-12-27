@@ -32,6 +32,7 @@ import { attachSayDo, type SayDo, tidySayDo } from "./saydo.ts";
 import {
   addExhibits, EMBEDDING_MODEL, findStored, hasSource, NEEDS_SOURCE, queueTierReview, saveBlock, sourcedTier, topMatches,
 } from "./library.ts";
+import { restoreNulls, withoutNullText } from "./schema.ts";
 import { votesFor, voteRecords } from "./votes.ts";
 import { LINK_RELATIONS, linkNewBlocks, recordLinks, relatedFacts } from "./links.ts";
 
@@ -584,9 +585,10 @@ async function research(
     messages: [{ role: "user", content: `Today is ${today()}. Page: ${url}\n\nSentences:\n${numbered(sentences)}${shown}${votes}${leads}` }],
     // deno-lint-ignore no-explicit-any
     tools: tools as any,
-    output_config: { effort: "medium", format: { type: "json_schema", schema: CHECK_SCHEMA } },
+    output_config: { effort: "medium", format: { type: "json_schema", schema: withoutNullText(CHECK_SCHEMA) } },
   });
-  return new Map(out.results.map((r: { index: number; items: Item[] }) => [r.index, r.items]));
+  const { results } = restoreNulls(CHECK_SCHEMA, out);
+  return new Map(results.map((r: { index: number; items: Item[] }) => [r.index, r.items]));
 }
 
 // ---------- storage ----------
