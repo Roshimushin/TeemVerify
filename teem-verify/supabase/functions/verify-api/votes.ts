@@ -49,6 +49,9 @@ export function findMembers(text: string, members: Member[], chambers: Map<strin
   let plain = fold(text);
   // The Laken Riley Act isn't a mention of a member called Riley.
   for (const name of bills.flatMap((b) => b.bill_names)) plain = plain.replace(namePattern(name, "giu"), " , ");
+  // Both patterns below need the last name, and building them for all 557 members took more computing
+  // time than the server allows one request (2 seconds). So only members it appears for go further.
+  members = members.filter((m) => plain.includes(fold(m.last_name)));
 
   const found = new Map<string, Mention[]>();
   const add = (at: number, mention: Mention) => {

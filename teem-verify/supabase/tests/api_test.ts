@@ -642,6 +642,22 @@ Deno.test({ name: "member votes", sanitizeResources: false, sanitizeOps: false }
   });
 });
 
+Deno.test("finding members stays far inside the server's 2 seconds of computing time", async () => {
+  const { findMembers } = await import("../functions/verify-api/votes.ts");
+  const letters = (n: number) => String.fromCharCode(97 + Math.floor(n / 26), 97 + (n % 26));
+  const members = Array.from({ length: 600 }, (_, i) => ({
+    person_id: `P${i}`, full_name: `Ann Mem${letters(i)}`, first_names: ["Ann"], last_name: `Mem${letters(i)}`,
+  }));
+  const chambers = new Map(members.map((m) => [m.person_id, new Set(["house"])]));
+  const start = performance.now();
+  for (let i = 0; i < 6; i++) {
+    const found = findMembers(`Ann Mem${letters(i)} and Rep. Mem${letters(i + 9)} voted against it.`, members, chambers);
+    assertEquals(found.flat().map((m) => m.member.person_id), [`P${i}`, `P${i + 9}`]);
+  }
+  const ms = performance.now() - start;
+  assertEquals(ms < 300, true, `took ${Math.round(ms)} ms`);
+});
+
 Deno.test("ping answers only with the token, and uses no database or Claude", async () => {
   // Loads the real index.ts, catching its request handler instead of opening a port. The database
   // address goes nowhere, so a ping that read or wrote anything would fail.
